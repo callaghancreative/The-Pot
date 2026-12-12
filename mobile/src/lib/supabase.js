@@ -6,12 +6,13 @@ import { AppState } from 'react-native'
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL
 const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 
-export const isConfigured = Boolean(supabaseUrl && supabaseKey)
+export const isDemo = process.env.EXPO_PUBLIC_DEMO === '1'
+export const isConfigured = isDemo || Boolean(supabaseUrl && supabaseKey)
 
 // The session (the anonymous profile's identity) is kept on the device so it
 // survives restarts and app updates, the same way the web app keeps it in
 // browser storage.
-export const supabase = createClient(
+const realClient = createClient(
   supabaseUrl || 'https://not-configured.supabase.co',
   supabaseKey || 'missing-key',
   {
@@ -23,6 +24,9 @@ export const supabase = createClient(
     }
   }
 )
+
+// Demo mode (EXPO_PUBLIC_DEMO=1) runs on an in-memory database instead.
+export const supabase = isDemo ? require('./fakeSupabase').fakeSupabase : realClient
 
 // Only refresh the auth token while the app is in the foreground.
 AppState.addEventListener('change', state => {

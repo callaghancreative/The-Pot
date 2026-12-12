@@ -155,5 +155,5 @@ export function useLiveRound(roundCode) {
     }
   }, [round?.id, scheduleReload, onDelete])
 
-  return { round, results, error, loading, refreshing, refresh: () => load() }
+  return { round, results, error, loading, refreshing, refresh: () => load(), reload: () => load({ quiet: true }) }
 }

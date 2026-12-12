@@ -1,10 +1,19 @@
-import { router } from 'expo-router'
+import { useCallback, useState } from 'react'
+import { router, useFocusEffect } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
 import { Body, Button, Eyebrow, Heading, Screen } from '../components/ui'
 import { isConfigured } from '../lib/supabase'
+import { getHostedRound } from '../data/host'
 import { colors, space } from '../lib/theme'
 
 export default function Home() {
+  const [hosted, setHosted] = useState(null)
+  useFocusEffect(
+    useCallback(() => {
+      getHostedRound().then(setHosted)
+    }, [])
+  )
+
   return (
     <Screen logo="large">
       <Eyebrow>GOLF SIDE GAMES</Eyebrow>
@@ -21,7 +30,14 @@ export default function Home() {
       )}
 
       <View style={styles.actions}>
-        <Button title="Create Round" onPress={() => router.push('/create')} />
+        {hosted?.roundCode && (
+          <Button
+            title={`Resume Round ${hosted.roundCode}`}
+            onPress={() => router.push(`/host/${hosted.roundCode}`)}
+            accessibilityHint="Go back to scoring the round you started on this phone"
+          />
+        )}
+        <Button title="Create Round" variant={hosted?.roundCode ? 'secondary' : 'primary'} onPress={() => router.push('/create')} />
         <Button title="Join Round" variant="secondary" onPress={() => router.push('/join')} />
       </View>
 

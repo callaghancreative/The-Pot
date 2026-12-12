@@ -9,8 +9,8 @@ export function WolfBanner({ view }) {
   return (
     <View style={styles.wolfBanner} accessible accessibilityLabel={`Wolf this hole: ${view.currentWolf?.name || 'none'}. Next up: ${view.nextWolf ? view.nextWolf.name : 'final hole'}.`}>
       <View style={[styles.wolfSlot, styles.wolfSlotCurrent]}>
-        <Text style={styles.wolfLabel}>🐺 WOLF</Text>
-        <Text style={styles.wolfName}>{view.currentWolf ? view.currentWolf.name : '—'}</Text>
+        <Text style={[styles.wolfLabel, styles.onGold]}>🐺 WOLF</Text>
+        <Text style={[styles.wolfName, styles.onGold]}>{view.currentWolf ? view.currentWolf.name : '—'}</Text>
       </View>
       <View style={styles.wolfSlot}>
         <Text style={styles.wolfLabel}>NEXT UP</Text>
@@ -241,8 +241,9 @@ const styles = StyleSheet.create({
     gap: 4
   },
   wolfSlotCurrent: { backgroundColor: colors.gold, borderColor: colors.gold },
-  wolfLabel: { fontFamily: fonts.bodyBold, fontSize: 12, letterSpacing: 2, color: colors.charcoal },
-  wolfName: { fontFamily: fonts.heading, fontSize: 22, color: colors.charcoal },
+  wolfLabel: { fontFamily: fonts.bodyBold, fontSize: 12, letterSpacing: 2, color: colors.creamMuted },
+  wolfName: { fontFamily: fonts.heading, fontSize: 22, color: colors.cream },
+  onGold: { color: colors.charcoal },
   pokerRow: { borderBottomWidth: 1, borderBottomColor: colors.divider, paddingBottom: space.sm },
   pokerRowLast: { borderBottomWidth: 0 },
   cardRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
