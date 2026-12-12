@@ -58,7 +58,9 @@ export function buildHoleWrite({
   wolfPlayerId,
   partnerPlayerId,
   pokerSelections,
-  prior
+  prior,
+  // Events scored on gross don't award nett birdie/eagle cards or wipes.
+  applyNettPokerFlags = true
 }) {
   const par = Number(holePar) || 4
   const wolfResults = prior?.wolf || []
@@ -149,7 +151,7 @@ export function buildHoleWrite({
     for (const player of round.players) {
       const selection = {
         ...(pokerSelections?.[player.id] || makeEmptyPokerSelection()),
-        ...nettPokerFlagsFromScore(scoreByPlayerId[player.id], par)
+        ...(applyNettPokerFlags ? nettPokerFlagsFromScore(scoreByPlayerId[player.id], par) : {})
       }
       const { cards, fines, achievements } = calculatePokerSelection(selection)
       if (position + cards > deck.length) {

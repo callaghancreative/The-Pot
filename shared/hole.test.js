@@ -57,3 +57,10 @@ test('season rows average points for ties and skip unlinked players', () => {
   assert.equal(p1.season_points, 85)
   assert.equal(p1.is_tie, true)
 })
+
+test('gross events skip the nett poker pickups', () => {
+  const r = round([{ game_type: 'poker', settings: {} }])
+  const out = buildHoleWrite({ round: r, hole: 1, holePar: 4, holeScores: { p1: '3', p2: '7' }, applyNettPokerFlags: false })
+  assert.equal(out.pokerRows[0].cards_earned, 0)
+  assert.equal(out.pokerRows[1].fines, 0)
+})

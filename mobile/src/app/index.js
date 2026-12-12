@@ -46,8 +46,8 @@ export default function Home() {
       <View style={styles.events}>
         <Eyebrow>MULTI-GROUP EVENTS</Eyebrow>
         <View style={styles.eventButtons}>
-          <Button title="Create Event" variant="secondary" style={styles.flex} onPress={() => router.push('/coming-soon?feature=Events')} />
-          <Button title="Join Event" variant="secondary" style={styles.flex} onPress={() => router.push('/coming-soon?feature=Events')} />
+          <Button title="Create Event" variant="secondary" style={styles.flex} onPress={() => router.push('/event/create')} />
+          <Button title="Join Event" variant="secondary" style={styles.flex} onPress={() => router.push('/event/join')} />
         </View>
       </View>
 
