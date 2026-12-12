@@ -4,12 +4,6 @@ name: Android preview APK
 # "android-preview" release, so it can be downloaded straight to a phone.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-99mlkb]
-    paths:
-      - 'mobile/**'
-      - 'shared/**'
-      - '.github/workflows/android-preview.yml'
 
 permissions:
   contents: write

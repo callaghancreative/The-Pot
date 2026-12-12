@@ -1,0 +1,80 @@
+name: iPhone preview (Expo Go)
+
+# Publishes the native app as an EAS Update on the "preview" channel, so it can
+# be opened in Expo Go on a phone without a computer. Needs the EXPO_TOKEN
+# repository secret (an access token from expo.dev).
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-99mlkb]
+    paths:
+      - 'mobile/**'
+      - 'shared/**'
+      - '.github/workflows/iphone-preview.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: expo-preview
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      # Public values: the same URL and publishable key ship inside the live web app.
+      EXPO_PUBLIC_SUPABASE_URL: https://nwcyhrwogovokzakancy.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_XSJhgZfNIRGJc_-1fLBhNQ_St5nwpLO
+    steps:
+      - name: Check for Expo token
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add an EXPO_TOKEN repository secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install
+        working-directory: mobile
+        run: npm ci
+
+      - name: Link Expo project
+        working-directory: mobile
+        run: |
+          npx --yes eas-cli@latest whoami
+          npx --yes eas-cli@latest init --non-interactive --force
+          npx --yes eas-cli@latest update:configure --platform all --non-interactive || true
+          node -e 'const j=require("./app.json").expo; console.log("projectId", j.extra?.eas?.projectId, "runtime", JSON.stringify(j.runtimeVersion))'
+
+      - name: Publish update
+        working-directory: mobile
+        run: |
+          npx --yes eas-cli@latest update --channel preview \
+            --message "Preview ${GITHUB_SHA::7}" --non-interactive --json > ../update.json
+          cat ../update.json
+
+      - name: Post the Expo Go link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PROJECT_ID=$(node -e 'console.log(require("./mobile/app.json").expo.extra.eas.projectId)')
+          GROUP=$(node -e 'const u=require("./update.json"); console.log((u.find(x=>x.platform==="ios")||u[0]).group)')
+          LINK="exp://u.expo.dev/${PROJECT_ID}?channel-name=preview&runtime-version=exposdk:58.0.0"
+          NOTES=$(printf 'Expo Go link (always the latest build):\n\n%s\n\nThis build: exp://u.expo.dev/%s/group/%s\nFrom %s, %s.\n\nOn your iPhone, copy the link, paste it into Safari, and tap Open to launch it in Expo Go.' \
+            "$LINK" "$PROJECT_ID" "$GROUP" "${GITHUB_SHA::7}" "$(date -u +'%d %b %Y %H:%M UTC')")
+          echo "$NOTES" >> "$GITHUB_STEP_SUMMARY"
+          if gh release view expo-go-preview >/dev/null 2>&1; then
+            gh release edit expo-go-preview --notes "$NOTES" --prerelease
+          else
+            gh release create expo-go-preview --prerelease --title "iPhone test build (Expo Go)" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
