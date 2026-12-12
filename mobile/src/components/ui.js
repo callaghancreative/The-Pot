@@ -101,7 +101,8 @@ export function Button({ title, onPress, variant = 'primary', disabled, loading,
         <Text
           style={[
             styles.buttonText,
-            variant === 'primary' ? styles.buttonTextPrimary : styles.buttonTextSecondary
+            variant === 'primary' ? styles.buttonTextPrimary : styles.buttonTextSecondary,
+            variant === 'danger' && styles.buttonTextDanger
           ]}
         >
           {title}
@@ -213,6 +214,7 @@ export const styles = StyleSheet.create({
   buttonText: { fontFamily: fonts.bodyBold, fontSize: 17 },
   buttonTextPrimary: { color: colors.forest },
   buttonTextSecondary: { color: colors.gold },
+  buttonTextDanger: { color: colors.danger },
   pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
   disabled: { opacity: 0.45 },
   card: {

@@ -58,6 +58,9 @@ class Query {
     this.filters.push(row => values.map(String).includes(String(row[col])))
     return this
   }
+  or() {
+    return this
+  }
   order(col, opts) {
     this.orderBy = { col, asc: opts?.ascending !== false }
     return this
@@ -78,7 +81,7 @@ class Query {
     if (this.op === 'select') out = rows.filter(match)
     if (this.op === 'insert') {
       const list = Array.isArray(this.payload) ? this.payload : [this.payload]
-      out = list.map(r => ({ id: uid(), created_at: now, poker_reveal_step: this.name === 'rounds' ? 0 : undefined, ...r }))
+      out = list.map(r => ({ id: uid(), created_at: now, ...(this.name === 'rounds' ? { poker_reveal_step: 0 } : {}), ...r }))
       rows.push(...out)
       out.forEach(r => notify(this.name, 'INSERT', r))
     }
@@ -90,7 +93,7 @@ class Query {
           Object.assign(existing, r)
           return existing
         }
-        const created = { id: uid(), created_at: now, ...r }
+        const created = { id: uid(), created_at: now, ...(this.name === 'profiles' ? { golfer_code: 'DEMO42' } : {}), ...r }
         rows.push(created)
         notify(this.name, 'INSERT', created)
         return created
@@ -128,6 +131,7 @@ export const fakeSupabase = {
   from: name => new Query(name),
   auth: {
     getSession: async () => ({ data: { session: { user } }, error: null }),
+    signOut: async () => ({ error: null }),
     signInAnonymously: async () => ({ data: { user }, error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     startAutoRefresh() {},

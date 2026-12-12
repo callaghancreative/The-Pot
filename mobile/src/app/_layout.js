@@ -5,6 +5,7 @@ import { useFonts, BricolageGrotesque_700Bold } from '@expo-google-fonts/bricola
 import { Inter_400Regular, Inter_600SemiBold } from '@expo-google-fonts/inter'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { colors } from '../lib/theme'
+import { ProfileProvider } from '../data/profile'
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({ BricolageGrotesque_700Bold, Inter_400Regular, Inter_600SemiBold })
@@ -13,6 +14,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <ProfileProvider>
       <StatusBar style="light" />
       <Stack
         screenOptions={{
@@ -21,6 +23,7 @@ export default function RootLayout() {
           animation: 'slide_from_right'
         }}
       />
+      </ProfileProvider>
     </SafeAreaProvider>
   )
 }

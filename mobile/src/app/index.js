@@ -4,10 +4,12 @@ import { StyleSheet, Text, View } from 'react-native'
 import { Body, Button, Eyebrow, Heading, Screen } from '../components/ui'
 import { isConfigured } from '../lib/supabase'
 import { getHostedRound } from '../data/host'
+import { useProfile } from '../data/profile'
 import { colors, space } from '../lib/theme'
 
 export default function Home() {
   const [hosted, setHosted] = useState(null)
+  const { profile } = useProfile()
   useFocusEffect(
     useCallback(() => {
       getHostedRound().then(setHosted)
@@ -49,7 +51,11 @@ export default function Home() {
         </View>
       </View>
 
-      <Button title="My Profile" variant="ghost" onPress={() => router.push('/coming-soon?feature=Profiles')} />
+      <Button
+        title={profile?.display_name ? `My Profile · ${profile.display_name}` : 'Create My Profile'}
+        variant="ghost"
+        onPress={() => router.push('/profile')}
+      />
     </Screen>
   )
 }
