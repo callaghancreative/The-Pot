@@ -7,6 +7,7 @@ import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-600.css'
 import '@fontsource/bricolage-grotesque/latin-700.css'
 import { supabase } from './lib/supabase'
+import { dealPokerCards } from './lib/pokerDeck'
 
 function makeEventCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -360,66 +361,6 @@ function getPokerSettings(round) {
   )
 }
 
-function hashString(value) {
-  let hash = 2166136261
-
-  for (let i = 0; i < value.length; i++) {
-    hash ^= value.charCodeAt(i)
-    hash = Math.imul(hash, 16777619)
-  }
-
-  return hash >>> 0
-}
-
-function makeSeededRandom(seedValue) {
-  let seed = hashString(seedValue) || 1
-
-  return function seededRandom() {
-    seed += 0x6D2B79F5
-
-    let value = seed
-
-    value = Math.imul(
-      value ^ (value >>> 15),
-      value | 1
-    )
-
-    value ^= value + Math.imul(
-      value ^ (value >>> 7),
-      value | 61
-    )
-
-    return (
-      (value ^ (value >>> 14)) >>> 0
-    ) / 4294967296
-  }
-}
-
-function createPokerDeck(seedValue) {
-  const suits = ['S', 'H', 'D', 'C']
-  const ranks = [
-    '2', '3', '4', '5', '6', '7',
-    '8', '9', 'T', 'J', 'Q', 'K', 'A'
-  ]
-
-  const deck = []
-
-  suits.forEach(suit => {
-    ranks.forEach(rank => {
-      deck.push(`${rank}${suit}`)
-    })
-  })
-
-  const random = makeSeededRandom(seedValue)
-
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1))
-    ;[deck[i], deck[j]] = [deck[j], deck[i]]
-  }
-
-  return deck
-}
-
 function getPokerCardsFromResult(result) {
   if (
     result?.achievements &&
@@ -549,13 +490,16 @@ function evaluateFiveCardHand(cards) {
     }
   }
 
-  if (groups[0].count === 4) {
+  // Five cards of one rank can only happen once a second deck has been
+  // shuffled in (see lib/pokerDeck.js). Standard hands only, so it counts
+  // as Four of a Kind with the fifth card as the kicker.
+  if (groups[0].count >= 4) {
     return {
       category: 7,
       name: 'Four of a Kind',
       tiebreak: [
         groups[0].rank,
-        groups[1].rank
+        groups[1]?.rank ?? groups[0].rank
       ]
     }
   }
@@ -2969,18 +2913,16 @@ function App() {
   function getEventPokerRows(scoreRows, playerMap, par) {
     if (!eventSideRound) return []
 
-    const deck = createPokerDeck(`${eventSideRound.id}-${eventSideRound.round_code}`)
-
     const previousResults = eventPokerResults.filter(
       result => Number(result.hole) !== Number(eventCurrentHole)
     )
 
-    let deckPosition = previousResults.reduce(
+    const cardsAlreadyDealt = previousResults.reduce(
       (total, result) => total + Number(result.cards_earned || 0),
       0
     )
 
-    return eventSideRound.players.map(player => {
+    const playerRows = eventSideRound.players.map(player => {
       const selection = {
         ...(eventPokerSelections[player.id] || makeEmptyPokerSelection())
       }
@@ -2994,27 +2936,26 @@ function App() {
         selection.wipe = score >= par + 2
       }
 
-      const { cards, fines, achievements } = calculatePokerSelection(selection)
-
-      if (deckPosition + cards > deck.length) {
-        throw new Error('The 52-card Poker deck has been exhausted.')
-      }
-
-      const dealtCards = deck.slice(deckPosition, deckPosition + cards)
-      deckPosition += cards
-
-      return {
-        round_id: eventSideRound.id,
-        player_id: player.id,
-        hole: eventCurrentHole,
-        cards_earned: cards,
-        fines,
-        achievements: {
-          events: achievements,
-          cards: dealtCards
-        }
-      }
+      return { player, ...calculatePokerSelection(selection) }
     })
+
+    const { hands } = dealPokerCards(
+      `${eventSideRound.id}-${eventSideRound.round_code}`,
+      cardsAlreadyDealt,
+      playerRows.map(row => row.cards)
+    )
+
+    return playerRows.map(({ player, cards, fines, achievements }, index) => ({
+      round_id: eventSideRound.id,
+      player_id: player.id,
+      hole: eventCurrentHole,
+      cards_earned: cards,
+      fines,
+      achievements: {
+        events: achievements,
+        cards: hands[index]
+      }
+    }))
   }
 
   function getEventPotPositions() {
@@ -4163,6 +4104,59 @@ function App() {
       par
     }))
 
+    // Results already saved for this hole (from an earlier attempt that
+    // failed part-way, or loaded after a reload) are replaced, not added to,
+    // so leave them out of the carry-over and card counts.
+    const isOtherHole = result =>
+      Number(result.hole) !== Number(currentHole)
+    const priorWolfResults = wolfResults.filter(isOtherHole)
+    const priorSkinsResults = skinsResults.filter(isOtherHole)
+    const priorPokerResults = pokerResults.filter(isOtherHole)
+
+    // Work out the poker rows before writing anything, so nothing is
+    // half-saved if this step fails.
+    let pokerRows = []
+
+    if (hasPoker) {
+      const pokerPlayers = activeRound.players.map(player => {
+        // Manual toggles (1-putt / chip-in / 3-putt / 4-putt) as the scorer
+        // set them, with the nett birdie·eagle·albatross pickups and a wipe
+        // (nett double bogey or worse) filled in from the score against par.
+        const selection = {
+          ...(pokerSelections[player.id] || makeEmptyPokerSelection()),
+          ...nettPokerFlagsFromScore(scoreByPlayerId[player.id], par)
+        }
+
+        return { player, ...calculatePokerSelection(selection) }
+      })
+
+      const cardsAlreadyDealt = priorPokerResults.reduce(
+        (total, result) => total + Number(result.cards_earned || 0),
+        0
+      )
+
+      // Reshuffles a fresh deck if the 52 cards run out.
+      const { hands } = dealPokerCards(
+        `${activeRound.id}-${activeRound.round_code}`,
+        cardsAlreadyDealt,
+        pokerPlayers.map(row => row.cards)
+      )
+
+      pokerRows = pokerPlayers.map(
+        ({ player, cards, fines, achievements }, index) => ({
+          round_id: activeRound.id,
+          player_id: player.id,
+          hole: currentHole,
+          cards_earned: cards,
+          fines,
+          achievements: {
+            events: achievements,
+            cards: hands[index]
+          }
+        })
+      )
+    }
+
     const { data: upsertedScores, error: scoresError } = await supabase
       .from('round_hole_scores')
       .upsert(savedScoreRows, { onConflict: 'player_id,hole' })
@@ -4201,11 +4195,11 @@ function App() {
       let stake = 1
 
       for (
-        let i = wolfResults.length - 1;
+        let i = priorWolfResults.length - 1;
         i >= 0;
         i--
       ) {
-        if (wolfResults[i].result === 'tie') {
+        if (priorWolfResults[i].result === 'tie') {
           stake += 1
         } else {
           break
@@ -4226,6 +4220,14 @@ function App() {
             ? 1
             : multiplier
       }
+
+      const { error: wolfClearError } = await supabase
+        .from('wolf_results')
+        .delete()
+        .eq('round_id', activeRound.id)
+        .eq('hole', currentHole)
+
+      if (wolfClearError) throw wolfClearError
 
       const {
         data,
@@ -4256,7 +4258,7 @@ function App() {
       const currentSkinValue =
         getCurrentSkinsValue(
           activeRound,
-          skinsResults
+          priorSkinsResults
         )
 
       const isTeamSkins = skinsSettings.mode === 'team'
@@ -4275,6 +4277,14 @@ function App() {
         winner_team: isTeamSkins && effectiveSkinsWinnerId ? effectiveSkinsWinnerId : null,
         skins_won: skinsWon
       }
+
+      const { error: skinsClearError } = await supabase
+        .from('skins_results')
+        .delete()
+        .eq('round_id', activeRound.id)
+        .eq('hole', currentHole)
+
+      if (skinsClearError) throw skinsClearError
 
       const {
         data,
@@ -4299,59 +4309,13 @@ function App() {
     let newPokerResults = []
 
     if (hasPoker) {
-      const deck = createPokerDeck(
-        `${activeRound.id}-${activeRound.round_code}`
-      )
+      const { error: pokerClearError } = await supabase
+        .from('poker_results')
+        .delete()
+        .eq('round_id', activeRound.id)
+        .eq('hole', currentHole)
 
-      const cardsAlreadyDealt =
-        pokerResults.reduce(
-          (total, result) =>
-            total + Number(result.cards_earned || 0),
-          0
-        )
-
-      let deckPosition = cardsAlreadyDealt
-
-      const pokerRows = activeRound.players.map(player => {
-        // Manual toggles (1-putt / chip-in / 3-putt / 4-putt) as the scorer
-        // set them, with the nett birdie·eagle·albatross pickups and a wipe
-        // (nett double bogey or worse) filled in from the score against par.
-        const selection = {
-          ...(pokerSelections[player.id] || makeEmptyPokerSelection()),
-          ...nettPokerFlagsFromScore(scoreByPlayerId[player.id], par)
-        }
-
-        const {
-          cards,
-          fines,
-          achievements
-        } = calculatePokerSelection(selection)
-
-        if (deckPosition + cards > deck.length) {
-          throw new Error(
-            'The 52-card Poker deck has been exhausted.'
-          )
-        }
-
-        const dealtCards = deck.slice(
-          deckPosition,
-          deckPosition + cards
-        )
-
-        deckPosition += cards
-
-        return {
-          round_id: activeRound.id,
-          player_id: player.id,
-          hole: currentHole,
-          cards_earned: cards,
-          fines,
-          achievements: {
-            events: achievements,
-            cards: dealtCards
-          }
-        }
-      })
+      if (pokerClearError) throw pokerClearError
 
       const {
         data,
@@ -4428,21 +4392,21 @@ function App() {
 
     if (newWolfResult) {
       setWolfResults(current => [
-        ...current,
+        ...current.filter(isOtherHole),
         newWolfResult
       ])
     }
 
     if (newSkinsResult) {
       setSkinsResults(current => [
-        ...current,
+        ...current.filter(isOtherHole),
         newSkinsResult
       ])
     }
 
     if (newPokerResults.length) {
       setPokerResults(current => [
-        ...current,
+        ...current.filter(isOtherHole),
         ...newPokerResults
       ])
     }
@@ -4465,14 +4429,14 @@ function App() {
 
     if (nextIndex >= 18) {
       const finalWolfResults = newWolfResult
-        ? [...wolfResults, newWolfResult]
-        : wolfResults
+        ? [...priorWolfResults, newWolfResult]
+        : priorWolfResults
       const finalSkinsResults = newSkinsResult
-        ? [...skinsResults, newSkinsResult]
-        : skinsResults
+        ? [...priorSkinsResults, newSkinsResult]
+        : priorSkinsResults
       const finalPokerResults = newPokerResults.length
-        ? [...pokerResults, ...newPokerResults]
-        : pokerResults
+        ? [...priorPokerResults, ...newPokerResults]
+        : priorPokerResults
 
       await recordSeasonResults(
         activeRound,
