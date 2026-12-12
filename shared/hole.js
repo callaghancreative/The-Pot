@@ -6,7 +6,6 @@
 import {
   calculateCombinedPositions,
   calculatePokerSelection,
-  createPokerDeck,
   deriveMatchplayHole,
   deriveSkinsWinnerId,
   deriveWolfOutcome,
@@ -18,6 +17,7 @@ import {
   nettPokerFlagsFromScore,
   nextMatchplayState
 } from './scoring.js'
+import { dealPokerCards } from './pokerDeck.js'
 
 const hasGame = (round, type) => round.games.some(game => game.game_type === type)
 
@@ -63,10 +63,13 @@ export function buildHoleWrite({
   applyNettPokerFlags = true
 }) {
   const par = Number(holePar) || 4
-  const wolfResults = prior?.wolf || []
-  const skinsResults = prior?.skins || []
-  const pokerResults = prior?.poker || []
-  const matchplayResults = prior?.matchplay || []
+  // Rows already saved for this hole are replaced, not added to, so they
+  // never count toward stakes, carryovers or cards already dealt.
+  const otherHoles = rows => (rows || []).filter(row => Number(row.hole) !== Number(hole))
+  const wolfResults = otherHoles(prior?.wolf)
+  const skinsResults = otherHoles(prior?.skins)
+  const pokerResults = otherHoles(prior?.poker)
+  const matchplayResults = otherHoles(prior?.matchplay)
 
   // A blank score counts as par.
   const scoreByPlayerId = {}
@@ -145,29 +148,24 @@ export function buildHoleWrite({
   }
 
   if (hasGame(round, 'poker')) {
-    const deck = createPokerDeck(`${round.id}-${round.round_code}`)
-    let position = pokerResults.reduce((total, row) => total + Number(row.cards_earned || 0), 0)
-
-    for (const player of round.players) {
+    const players = round.players.map(player => {
       const selection = {
         ...(pokerSelections?.[player.id] || makeEmptyPokerSelection()),
         ...(applyNettPokerFlags ? nettPokerFlagsFromScore(scoreByPlayerId[player.id], par) : {})
       }
-      const { cards, fines, achievements } = calculatePokerSelection(selection)
-      if (position + cards > deck.length) {
-        return { error: 'The 52-card Poker deck has been exhausted.' }
-      }
-      const dealt = deck.slice(position, position + cards)
-      position += cards
-      write.pokerRows.push({
-        round_id: round.id,
-        player_id: player.id,
-        hole,
-        cards_earned: cards,
-        fines,
-        achievements: { events: achievements, cards: dealt }
-      })
-    }
+      return { player, ...calculatePokerSelection(selection) }
+    })
+    const alreadyDealt = pokerResults.reduce((total, row) => total + Number(row.cards_earned || 0), 0)
+    // Shuffles in a fresh deck if the 52 cards run out.
+    const { hands } = dealPokerCards(`${round.id}-${round.round_code}`, alreadyDealt, players.map(p => p.cards))
+    write.pokerRows = players.map(({ player, cards, fines, achievements }, index) => ({
+      round_id: round.id,
+      player_id: player.id,
+      hole,
+      cards_earned: cards,
+      fines,
+      achievements: { events: achievements, cards: hands[index] }
+    }))
   }
 
   if (hasGame(round, 'matchplay') && !matchplayResults.some(row => row.decided)) {

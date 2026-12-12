@@ -64,3 +64,19 @@ test('gross events skip the nett poker pickups', () => {
   assert.equal(out.pokerRows[0].cards_earned, 0)
   assert.equal(out.pokerRows[1].fines, 0)
 })
+
+test('poker keeps dealing past 52 cards from a fresh deck', () => {
+  const r = round([{ game_type: 'poker', settings: {} }])
+  const prior = [{ hole: 1, cards_earned: 51 }]
+  const out = buildHoleWrite({ round: r, hole: 2, holePar: 4, holeScores: { p1: '1' }, prior: { poker: prior } })
+  assert.ok(!out.error)
+  assert.equal(out.pokerRows[0].achievements.cards.length, 3)
+})
+
+test('re-saving a hole ignores rows already saved for it', () => {
+  const r = round([{ game_type: 'wolf', settings: {} }, { game_type: 'skins', settings: { carryovers: true } }])
+  const prior = { wolf: [{ hole: 1, result: 'tie' }, { hole: 2, result: 'tie' }], skins: [{ hole: 1, skins_won: 0 }, { hole: 2, skins_won: 0 }] }
+  const out = buildHoleWrite({ round: r, hole: 2, holePar: 4, holeScores: { p1: '3' }, wolfPlayerId: 'p1', prior })
+  assert.equal(out.wolfRow.stake, 2)
+  assert.equal(out.skinsRow.skins_won, 2)
+})

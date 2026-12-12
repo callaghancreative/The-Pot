@@ -2,6 +2,8 @@
 // app (mobile/). Pure functions only: no React, no Supabase, no storage.
 // Keep it that way so both apps score every game identically.
 
+import { createPokerDeck } from './pokerDeck.js'
+
 function makeEventCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   let code = ''
@@ -354,66 +356,6 @@ function getPokerSettings(round) {
   )
 }
 
-function hashString(value) {
-  let hash = 2166136261
-
-  for (let i = 0; i < value.length; i++) {
-    hash ^= value.charCodeAt(i)
-    hash = Math.imul(hash, 16777619)
-  }
-
-  return hash >>> 0
-}
-
-function makeSeededRandom(seedValue) {
-  let seed = hashString(seedValue) || 1
-
-  return function seededRandom() {
-    seed += 0x6D2B79F5
-
-    let value = seed
-
-    value = Math.imul(
-      value ^ (value >>> 15),
-      value | 1
-    )
-
-    value ^= value + Math.imul(
-      value ^ (value >>> 7),
-      value | 61
-    )
-
-    return (
-      (value ^ (value >>> 14)) >>> 0
-    ) / 4294967296
-  }
-}
-
-function createPokerDeck(seedValue) {
-  const suits = ['S', 'H', 'D', 'C']
-  const ranks = [
-    '2', '3', '4', '5', '6', '7',
-    '8', '9', 'T', 'J', 'Q', 'K', 'A'
-  ]
-
-  const deck = []
-
-  suits.forEach(suit => {
-    ranks.forEach(rank => {
-      deck.push(`${rank}${suit}`)
-    })
-  })
-
-  const random = makeSeededRandom(seedValue)
-
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1))
-    ;[deck[i], deck[j]] = [deck[j], deck[i]]
-  }
-
-  return deck
-}
-
 function getPokerCardsFromResult(result) {
   if (
     result?.achievements &&
@@ -543,13 +485,16 @@ function evaluateFiveCardHand(cards) {
     }
   }
 
-  if (groups[0].count === 4) {
+  // Five cards of one rank can only happen once a second deck has been
+  // shuffled in (see pokerDeck.js). Standard hands only, so it counts
+  // as Four of a Kind with the fifth card as the kicker.
+  if (groups[0].count >= 4) {
     return {
       category: 7,
       name: 'Four of a Kind',
       tiebreak: [
         groups[0].rank,
-        groups[1].rank
+        groups[1]?.rank ?? groups[0].rank
       ]
     }
   }
@@ -1460,8 +1405,6 @@ export {
   getPokerEventsFromResult,
   calculatePokerTotals,
   getPokerSettings,
-  hashString,
-  makeSeededRandom,
   createPokerDeck,
   getPokerCardsFromResult,
   calculatePokerHands,

@@ -140,17 +140,26 @@ export async function saveHole({ round, results, holeIndex, inputs }) {
 
   const inserted = { wolf: null, skins: null, poker: [] }
 
+  // Replace anything already saved for this hole (e.g. a save that failed part-way).
+  const clear = async table => {
+    const { error } = await supabase.from(table).delete().eq('round_id', round.id).eq('hole', hole)
+    if (error) throw error
+  }
+
   if (write.wolfRow) {
+    await clear('wolf_results')
     const { data, error } = await supabase.from('wolf_results').insert(write.wolfRow).select().single()
     if (error) throw error
     inserted.wolf = data
   }
   if (write.skinsRow) {
+    await clear('skins_results')
     const { data, error } = await supabase.from('skins_results').insert(write.skinsRow).select().single()
     if (error) throw error
     inserted.skins = data
   }
   if (write.pokerRows.length) {
+    await clear('poker_results')
     const { data, error } = await supabase.from('poker_results').insert(write.pokerRows).select()
     if (error) throw error
     inserted.poker = data || []
@@ -162,11 +171,12 @@ export async function saveHole({ round, results, holeIndex, inputs }) {
 
   const nextIndex = holeIndex + 1
   if (nextIndex >= 18) {
+    const others = rows => rows.filter(row => Number(row.hole) !== Number(hole))
     const seasonRows = buildSeasonRows(
       round,
-      inserted.wolf ? [...results.wolf, inserted.wolf] : results.wolf,
-      inserted.skins ? [...results.skins, inserted.skins] : results.skins,
-      [...results.poker, ...inserted.poker]
+      inserted.wolf ? [...others(results.wolf), inserted.wolf] : others(results.wolf),
+      inserted.skins ? [...others(results.skins), inserted.skins] : others(results.skins),
+      [...others(results.poker), ...inserted.poker]
     )
     if (seasonRows.length) {
       const { error } = await supabase.from('season_results').upsert(seasonRows, { onConflict: 'round_id,profile_id' })

@@ -159,3 +159,8 @@ test('settlement nets everything into the fewest simple payments', () => {
   assert.equal(payments.length, 3)
   assert.ok(payments.every(p => p.to.id === 'p1' && p.amount === 5))
 })
+
+test('five of one rank (two decks) scores as Four of a Kind', () => {
+  const hand = evaluateFiveCardHand(['AS', 'AS', 'AH', 'AD', 'AC'])
+  assert.equal(hand.name, 'Four of a Kind')
+})
