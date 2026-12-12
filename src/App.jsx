@@ -479,16 +479,6 @@ function evaluateFiveCardHand(cards) {
     suit => suit === suits[0]
   )
 
-  // Only possible once a second deck has been shuffled in (see
-  // lib/pokerDeck.js). Ranks above a straight flush, as in multi-deck poker.
-  if (groups[0].count === 5) {
-    return {
-      category: 9,
-      name: 'Five of a Kind',
-      tiebreak: [groups[0].rank]
-    }
-  }
-
   if (flush && straightHigh) {
     return {
       category: 8,
@@ -500,13 +490,16 @@ function evaluateFiveCardHand(cards) {
     }
   }
 
-  if (groups[0].count === 4) {
+  // Five cards of one rank can only happen once a second deck has been
+  // shuffled in (see lib/pokerDeck.js). Standard hands only, so it counts
+  // as Four of a Kind with the fifth card as the kicker.
+  if (groups[0].count >= 4) {
     return {
       category: 7,
       name: 'Four of a Kind',
       tiebreak: [
         groups[0].rank,
-        groups[1].rank
+        groups[1]?.rank ?? groups[0].rank
       ]
     }
   }

@@ -10,7 +10,7 @@
 // seed) and dealing carries on from it. In effect the round is played with
 // as many decks as it needs, the way a casino shoe works. A player can then
 // hold the same card twice, which the hand evaluator treats like any other
-// pair, and five cards of one rank make Five of a Kind.
+// pair. Hands stay standard: five of one rank scores as Four of a Kind.
 
 export const POKER_DECK_SIZE = 52
 
