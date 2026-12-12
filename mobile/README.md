@@ -24,11 +24,16 @@ instead: the app then uses a temporary in-memory database.
 - Home, Create Round, hole-by-hole scoring for the host (Wolf, Skins, 3-Putt
   Poker, Team Matchplay), undo last hole, poker showdown, final pot and settle-up
 - Join Round and a live view that follows the host in real time
+- Profiles: golfer code, My Golfers, Saved Groups, Golf Groups, delete profile
+- Round history and season standings (with crew filter)
+- Multi-group events: create, join, enter your group, score, live leaderboard,
+  optional side games per group
+- Shareable results picture, offline banner with automatic save on reconnect
 - Haptics, VoiceOver/TalkBack labels, Reduce Motion support, larger tap targets,
   screen kept awake while scoring
 
-Still to come: events, profiles and saved golfers, history and season standings,
-shareable results image, offline score queue.
+Still to come: opening shared web links straight in the app (needs the store
+setup), app icon/splash polish, store listings.
 
 ## Tests
 

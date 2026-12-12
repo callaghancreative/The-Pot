@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Share, StyleSheet, Text, View } from 'react-native'
-import { Body, Button, ErrorText, Eyebrow, Heading, Pill, Screen } from '../../components/ui'
+import { Body, Button, ErrorText, Eyebrow, Heading, Pill, Screen, SectionTitle } from '../../components/ui'
 import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
 import { buildRoundView } from '../../lib/roundView'
+import { ResultsCard, resultsText } from '../../components/ResultsCard'
+import { shareViewAsImage } from '../../lib/shareImage'
 import { GAME_LABELS } from '../../lib/format'
 import { haptic } from '../../lib/haptics'
 import { colors, fonts, space } from '../../lib/theme'
@@ -14,6 +16,7 @@ export default function LiveRound() {
   const roundCode = String(code || '').toUpperCase()
   const { round, results, error, loading, refreshing, refresh } = useLiveRound(roundCode)
   const view = useMemo(() => (round && results ? buildRoundView(round, results) : null), [round, results])
+  const cardRef = useRef(null)
 
   useLiveHaptics(round, view)
 
@@ -66,12 +69,23 @@ export default function LiveRound() {
         }
       />
 
+      {view.isComplete && view.pokerRevealComplete && (
+        <>
+          <SectionTitle title="Share the results" />
+          <ResultsCard ref={cardRef} round={round} view={view} />
+          <Button
+            title="Share Results"
+            onPress={() => shareViewAsImage(cardRef, { title: 'THE POT results', fallbackText: resultsText(round, view) })}
+            accessibilityHint="Shares a picture of the final results"
+          />
+        </>
+      )}
       <ErrorText>{error}</ErrorText>
       <Button
         title="Share Round"
         variant="secondary"
         onPress={() =>
-          Share.share({ message: `Follow our round live on THE POT. Code: ${round.round_code}\nthepot://round/${round.round_code}` })
+          Share.share({ message: `Follow our round live on THE POT. Code: ${round.round_code}\nhttps://the-pot-golf.netlify.app/?round=${round.round_code}` })
         }
       />
       <Button title="Leave Round" variant="ghost" onPress={() => router.replace('/')} />

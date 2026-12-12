@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Alert, Share, StyleSheet, Text, View } from 'react-native'
 import { useKeepAwake } from 'expo-keep-awake'
@@ -8,6 +8,9 @@ import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
 import { clearHostedRound, revealNextPokerHand, saveHole, setHostedRound, undoLastHole } from '../../data/host'
 import { buildRoundView } from '../../lib/roundView'
+import { OfflineBanner, useOnline, useRetryWhenOnline } from '../../lib/network'
+import { ResultsCard, resultsText } from '../../components/ResultsCard'
+import { shareViewAsImage } from '../../lib/shareImage'
 import { haptic } from '../../lib/haptics'
 import { colors, fonts, space } from '../../lib/theme'
 import { buildHoleSequence, getScheduledWolf, makePokerSelections } from '../../../../shared/scoring.js'
@@ -37,6 +40,7 @@ export default function HostRound() {
   const roundCode = String(code || '').toUpperCase()
   const { round, results, error: loadError, loading, refreshing, refresh, reload } = useLiveRound(roundCode)
   const view = useMemo(() => (round && results ? buildRoundView(round, results) : null), [round, results])
+  const cardRef = useRef(null)
 
   const holeIndex = view ? (view.isComplete ? 18 : view.holeIndex) : 0
   const sequence = round ? buildHoleSequence(round.starting_hole) : []
@@ -49,6 +53,8 @@ export default function HostRound() {
   const [poker, setPoker] = useState({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const online = useOnline()
+  const retry = useRetryWhenOnline(online)
 
   // Fresh inputs whenever we land on a new hole (pre-filled if it was scored before).
   const holeKey = round ? `${round.id}-${holeIndex}` : ''
@@ -84,10 +90,15 @@ export default function HostRound() {
   }
 
   const shareRound = () =>
-    Share.share({ message: `Follow our round live on THE POT. Code: ${round.round_code}\nthepot://round/${round.round_code}` })
+    Share.share({ message: `Follow our round live on THE POT. Code: ${round.round_code}\nhttps://the-pot-golf.netlify.app/?round=${round.round_code}` })
 
   async function lockHole() {
     setError('')
+    if (!online) {
+      haptic.warn()
+      retry.queue(lockHole)
+      return
+    }
     setSaving(true)
     try {
       const outcome = await saveHole({
@@ -190,6 +201,7 @@ export default function HostRound() {
         </Card>
       )}
 
+      <OfflineBanner online={online} waiting={retry.waiting} />
       <View style={styles.topbar}>
         <View style={{ flex: 1 }}>
           <Eyebrow>SCORING · {round.round_code}</Eyebrow>
@@ -303,6 +315,17 @@ export default function HostRound() {
         }
       />
 
+      {view.isComplete && view.pokerRevealComplete && (
+        <>
+          <SectionTitle title="Share the results" />
+          <ResultsCard ref={cardRef} round={round} view={view} />
+          <Button
+            title="Share Results"
+            onPress={() => shareViewAsImage(cardRef, { title: 'THE POT results', fallbackText: resultsText(round, view) })}
+            accessibilityHint="Shares a picture of the final results"
+          />
+        </>
+      )}
       {view.isComplete && <ErrorText>{error}</ErrorText>}
       {holeIndex > 0 && <Button title="Undo Last Hole" variant="ghost" onPress={confirmUndo} disabled={saving} />}
       <Button title={view.isComplete ? 'Done' : 'Leave Round'} variant="ghost" onPress={leave} />

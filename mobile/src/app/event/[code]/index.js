@@ -25,7 +25,7 @@ export default function EventLobby() {
     )
   }
 
-  const share = () => Share.share({ message: `Follow ${event.name} live on THE POT. Event code: ${event.event_code}\nthepot://event/${event.event_code}` })
+  const share = () => Share.share({ message: `Follow ${event.name} live on THE POT. Event code: ${event.event_code}\nhttps://the-pot-golf.netlify.app/?event=${event.event_code}` })
   const board = buildEventLeaderboard(event)
 
   return (

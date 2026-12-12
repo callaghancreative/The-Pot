@@ -7,6 +7,7 @@ import { Segmented, Stepper } from '../../../components/controls'
 import { RoundScoreboard } from '../../../components/RoundScoreboard'
 import { fetchSideRound, holePar, saveEventHole, savedEventScores, useLiveEvent } from '../../../data/events'
 import { buildRoundView } from '../../../lib/roundView'
+import { OfflineBanner, useOnline, useRetryWhenOnline } from '../../../lib/network'
 import { haptic } from '../../../lib/haptics'
 import { colors, fonts, space } from '../../../lib/theme'
 import { getScheduledWolf, makePokerSelections } from '../../../../../shared/scoring.js'
@@ -34,6 +35,8 @@ export default function EventScoring() {
   const [poker, setPoker] = useState({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const online = useOnline()
+  const retry = useRetryWhenOnline(online)
 
   const loadSide = useCallback(async () => {
     if (!myGroup?.round_id) return null
@@ -83,6 +86,11 @@ export default function EventScoring() {
 
   async function save() {
     setError('')
+    if (!online) {
+      haptic.warn()
+      retry.queue(save)
+      return
+    }
     setSaving(true)
     try {
       // Side-game poker flags are keyed by side-round player.
@@ -119,6 +127,7 @@ export default function EventScoring() {
         </View>
       }
     >
+      <OfflineBanner online={online} waiting={retry.waiting} />
       <Eyebrow>{event.name.toUpperCase()} · GROUP {myGroup.group_number}</Eyebrow>
       <View style={styles.holeNav}>
         <Button title="‹" variant="secondary" style={styles.navButton} disabled={hole <= 1} onPress={() => setHole(h => Math.max(1, h - 1))} accessibilityHint="Previous hole" />

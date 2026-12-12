@@ -1,0 +1,50 @@
+import { useEffect, useRef, useState } from 'react'
+import NetInfo from '@react-native-community/netinfo'
+import { StyleSheet, Text, View } from 'react-native'
+import { colors, fonts, space } from './theme'
+
+export function useOnline() {
+  const [online, setOnline] = useState(true)
+  useEffect(() => NetInfo.addEventListener(state => setOnline(state.isConnected !== false && state.isInternetReachable !== false)), [])
+  return online
+}
+
+// Holds a save that failed for lack of signal and replays it once the phone
+// is back online, so the scorer can keep playing instead of waiting.
+export function useRetryWhenOnline(online) {
+  const pending = useRef(null)
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    if (online && pending.current) {
+      const fn = pending.current
+      pending.current = null
+      setWaiting(false)
+      fn()
+    }
+  }, [online])
+  return {
+    waiting,
+    queue(fn) {
+      pending.current = fn
+      setWaiting(true)
+    }
+  }
+}
+
+export function OfflineBanner({ online, waiting }) {
+  if (online && !waiting) return null
+  return (
+    <View style={styles.banner} accessibilityRole="alert" accessibilityLiveRegion="polite">
+      <Text style={styles.text}>
+        {waiting
+          ? 'No signal. This hole is kept on your phone and will save as soon as you’re back in range.'
+          : 'No signal. Scores will save when you’re back in range.'}
+      </Text>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  banner: { backgroundColor: colors.gold, borderRadius: 14, padding: space.md },
+  text: { color: colors.forest, fontFamily: fonts.bodyBold, fontSize: 14 }
+})
