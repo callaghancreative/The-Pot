@@ -124,6 +124,33 @@ export async function createRound(setup) {
   return round
 }
 
+// Writes one game's rows for a hole. Rows are upserted on the table's unique
+// key (one row per hole, or per player per hole for poker), so saving the same
+// hole twice (a retry after lost signal, a double tap, the offline queue
+// replaying a save that had in fact gone through) replaces the rows instead
+// of failing with a duplicate error. No rows means the hole has no result for
+// that game, so any older row is cleared.
+export const CONFLICT_KEYS = {
+  wolf_results: 'round_id,hole',
+  skins_results: 'round_id,hole',
+  poker_results: 'round_id,player_id,hole',
+  matchplay_results: 'round_id,hole'
+}
+
+export async function writeHoleRows(table, roundId, hole, rows, { select = false } = {}) {
+  const list = rows == null ? [] : Array.isArray(rows) ? rows : [rows]
+  if (!list.length) {
+    const { error } = await supabase.from(table).delete().eq('round_id', roundId).eq('hole', hole)
+    if (error) throw error
+    return []
+  }
+  let query = supabase.from(table).upsert(list, { onConflict: CONFLICT_KEYS[table] })
+  if (select) query = query.select()
+  const { data, error } = await query
+  if (error) throw error
+  return data || []
+}
+
 // Saves one hole. Mirrors the web app's saveHole(): scores, then each game's
 // result row, then moves the round on (or finishes it and records season
 // points). `results` is what has been saved so far for the round.
@@ -140,33 +167,17 @@ export async function saveHole({ round, results, holeIndex, inputs }) {
 
   const inserted = { wolf: null, skins: null, poker: [] }
 
-  // Replace anything already saved for this hole (e.g. a save that failed part-way).
-  const clear = async table => {
-    const { error } = await supabase.from(table).delete().eq('round_id', round.id).eq('hole', hole)
-    if (error) throw error
-  }
-
   if (write.wolfRow) {
-    await clear('wolf_results')
-    const { data, error } = await supabase.from('wolf_results').insert(write.wolfRow).select().single()
-    if (error) throw error
-    inserted.wolf = data
+    inserted.wolf = (await writeHoleRows('wolf_results', round.id, hole, write.wolfRow, { select: true }))[0] || null
   }
   if (write.skinsRow) {
-    await clear('skins_results')
-    const { data, error } = await supabase.from('skins_results').insert(write.skinsRow).select().single()
-    if (error) throw error
-    inserted.skins = data
+    inserted.skins = (await writeHoleRows('skins_results', round.id, hole, write.skinsRow, { select: true }))[0] || null
   }
   if (write.pokerRows.length) {
-    await clear('poker_results')
-    const { data, error } = await supabase.from('poker_results').insert(write.pokerRows).select()
-    if (error) throw error
-    inserted.poker = data || []
+    inserted.poker = await writeHoleRows('poker_results', round.id, hole, write.pokerRows, { select: true })
   }
   if (write.matchplayRow) {
-    const { error } = await supabase.from('matchplay_results').upsert(write.matchplayRow, { onConflict: 'round_id,hole' })
-    if (error) throw error
+    await writeHoleRows('matchplay_results', round.id, hole, write.matchplayRow)
   }
 
   const nextIndex = holeIndex + 1
@@ -218,11 +229,7 @@ export async function editHole({ round, results, editIndex, playedCount, inputs 
       ['matchplay', 'matchplay_results', write.matchplayRow]
     ]) {
       if (!types.has(type)) continue
-      const { error: delError } = await supabase.from(table).delete().eq('round_id', round.id).eq('hole', hole)
-      if (delError) throw delError
-      if (!rows || (Array.isArray(rows) && !rows.length)) continue
-      const { error } = await supabase.from(table).insert(rows)
-      if (error) throw error
+      await writeHoleRows(table, round.id, hole, rows)
     }
   }
 
