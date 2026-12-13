@@ -8,7 +8,10 @@
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "net.callaghancreative.thepot"
+      "bundleIdentifier": "net.callaghancreative.thepot",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -35,6 +38,14 @@
     },
     "runtimeVersion": {
       "policy": "sdkVersion"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "21f15686-2a93-4b0d-8e47-ffab5e95d099"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/21f15686-2a93-4b0d-8e47-ffab5e95d099"
     }
   }
 }
