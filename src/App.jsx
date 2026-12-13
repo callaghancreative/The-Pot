@@ -2175,7 +2175,6 @@ function App() {
       if (navigator.share) {
         await navigator.share({
           title: 'THE POT',
-          text: `Follow the event live on THE POT · ${code}`,
           url: shareUrl
         })
         return
@@ -5423,7 +5422,6 @@ function formatMoney(value) {
       if (navigator.share) {
         await navigator.share({
           title: 'THE POT',
-          text: `Join my round on THE POT · ${code}`,
           url: shareUrl
         })
         return
