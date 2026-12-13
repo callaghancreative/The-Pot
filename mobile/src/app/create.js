@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { router } from 'expo-router'
 import { StyleSheet, View } from 'react-native'
 import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle } from '../components/ui'
@@ -30,11 +30,18 @@ export default function CreateRound() {
   const [matchplay, setMatchplay] = useState({ pairing: '12v34' })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [showMissing, setShowMissing] = useState(false)
+  const scrollRef = useRef(null)
+
+  // An error is about what was there when you tapped Create; clear it as soon as anything changes.
+  useEffect(() => {
+    setError('')
+  }, [names, playerCount, games, skins.mode])
 
   const playerName = i => names[i]?.trim() || `Player ${i + 1}`
   const pairingOptions = PAIRINGS.map(p => ({
     value: p.value,
-    label: `${playerName(p.a[0])} + ${playerName(p.a[1])}\nv ${playerName(p.b[0])} + ${playerName(p.b[1])}`,
+    label: `${playerName(p.a[0])} & ${playerName(p.a[1])}  v  ${playerName(p.b[0])} & ${playerName(p.b[1])}`,
     a11y: `${playerName(p.a[0])} and ${playerName(p.a[1])} versus ${playerName(p.b[0])} and ${playerName(p.b[1])}`
   }))
   const setGame = (key, value) => setGames(current => ({ ...current, [key]: value }))
@@ -53,6 +60,9 @@ export default function CreateRound() {
     if (problem) {
       haptic.error()
       setError(problem)
+      const missingName = names.slice(0, playerCount).some(n => !n.trim())
+      setShowMissing(missingName)
+      if (missingName) scrollRef.current?.scrollTo({ y: 0, animated: true })
       return
     }
     setError('')
@@ -71,6 +81,7 @@ export default function CreateRound() {
 
   return (
     <Screen
+      ref={scrollRef}
       footer={
         <View style={{ gap: space.sm }}>
           <ErrorText>{error}</ErrorText>
@@ -89,6 +100,7 @@ export default function CreateRound() {
         setNames={setNames}
         profileIds={profileIds}
         setProfileIds={setProfileIds}
+        showMissing={showMissing}
       />
 
       <SectionTitle title="Starting hole" />
@@ -118,7 +130,7 @@ export default function CreateRound() {
             />
             {skins.mode === 'team' &&
               (playerCount === 4 ? (
-                <Segmented label="Teams" value={skins.pairing} onChange={pairing => setSkins({ ...skins, pairing })} options={pairingOptions} />
+                <Segmented vertical label="Teams" value={skins.pairing} onChange={pairing => setSkins({ ...skins, pairing })} options={pairingOptions} />
               ) : (
                 <Body muted>Team Skins requires 4 players.</Body>
               ))}
@@ -153,7 +165,7 @@ export default function CreateRound() {
             <Body muted>Uses the same teams as Team Skins.</Body>
           ) : (
             <View style={styles.settings}>
-              <Segmented label="Teams" value={matchplay.pairing} onChange={pairing => setMatchplay({ pairing })} options={pairingOptions} />
+              <Segmented vertical label="Teams" value={matchplay.pairing} onChange={pairing => setMatchplay({ pairing })} options={pairingOptions} />
             </View>
           ))}
       </Card>

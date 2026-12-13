@@ -21,11 +21,17 @@ import { dealPokerCards } from './pokerDeck.js'
 
 const hasGame = (round, type) => round.games.some(game => game.game_type === type)
 
-// Toggle a manual poker flag; 3-putt and 4-putt can't both be on.
+// Toggle a manual poker flag. A player takes one putt count per hole (1, 3 or
+// 4 putts), and a chip-in means no putts at all, so those choices exclude
+// each other.
+const PUTT_FLAGS = ['onePutt', 'threePutt', 'fourPutt', 'chipIn']
 export function togglePokerFlag(selection = makeEmptyPokerSelection(), field) {
   const next = { ...selection, [field]: !selection[field] }
-  if (field === 'threePutt' && next.threePutt) next.fourPutt = false
-  if (field === 'fourPutt' && next.fourPutt) next.threePutt = false
+  if (next[field] && PUTT_FLAGS.includes(field)) {
+    PUTT_FLAGS.filter(f => f !== field).forEach(f => {
+      next[f] = false
+    })
+  }
   return next
 }
 
@@ -240,4 +246,65 @@ export function pairingOrders(pairing) {
   if (pairing === '13v24') return { teamOneOrders: [1, 3], teamTwoOrders: [2, 4] }
   if (pairing === '14v23') return { teamOneOrders: [1, 4], teamTwoOrders: [2, 3] }
   return { teamOneOrders: [1, 2], teamTwoOrders: [3, 4] }
+}
+
+const ACHIEVEMENT_FLAGS = { one_putt: 'onePutt', chip_in: 'chipIn', three_putt: 'threePutt', four_putt: 'fourPutt' }
+
+// Everything the scorer entered for a hole that has already been saved, so it
+// can be shown again for editing: scores, par, the wolf and partner, and the
+// manual poker flags (score-based ones are worked out again from the score).
+export function savedHoleInputs(round, results, hole) {
+  const { scores, par } = readRoundHole(results?.scores, hole)
+  const wolfRow = (results?.wolf || []).find(row => Number(row.hole) === Number(hole))
+  const pokerSelections = {}
+  round.players.forEach(player => {
+    const selection = makeEmptyPokerSelection()
+    const row = (results?.poker || []).find(r => Number(r.hole) === Number(hole) && r.player_id === player.id)
+    ;(row?.achievements?.events || []).forEach(event => {
+      if (ACHIEVEMENT_FLAGS[event]) selection[ACHIEVEMENT_FLAGS[event]] = true
+    })
+    pokerSelections[player.id] = selection
+  })
+  return {
+    holeScores: scores,
+    holePar: par,
+    wolfPlayerId: wolfRow?.wolf_player_id || '',
+    partnerPlayerId: wolfRow?.partner_player_id || '',
+    pokerSelections
+  }
+}
+
+// Re-scores a round from an edited hole onwards. Carryovers, wolf stakes, the
+// poker deck and the matchplay state all depend on earlier holes, so every
+// later hole is rebuilt in order from its saved inputs. Returns one write per
+// hole from the edited one to the last one played, plus the final result rows.
+export function replayFromHole({ round, results, sequence, editIndex, playedCount, inputs }) {
+  const byHole = rows => {
+    const map = new Map()
+    ;(rows || []).forEach(row => {
+      const key = Number(row.hole)
+      if (!map.has(key)) map.set(key, [])
+      map.get(key).push(row)
+    })
+    return map
+  }
+  const saved = { wolf: byHole(results?.wolf), skins: byHole(results?.skins), poker: byHole(results?.poker), matchplay: byHole(results?.matchplay) }
+  const acc = { wolf: [], skins: [], poker: [], matchplay: [] }
+  for (let i = 0; i < editIndex; i++) {
+    const hole = Number(sequence[i])
+    for (const key of Object.keys(acc)) acc[key].push(...(saved[key].get(hole) || []))
+  }
+  const writes = []
+  for (let i = editIndex; i < playedCount; i++) {
+    const hole = Number(sequence[i])
+    const holeInputs = i === editIndex ? inputs : savedHoleInputs(round, results, hole)
+    const write = buildHoleWrite({ round, hole, prior: { ...acc }, ...holeInputs })
+    if (write.error) return { error: `Hole ${hole}: ${write.error}` }
+    writes.push({ hole, write })
+    if (write.wolfRow) acc.wolf.push(write.wolfRow)
+    if (write.skinsRow) acc.skins.push(write.skinsRow)
+    acc.poker.push(...write.pokerRows)
+    if (write.matchplayRow) acc.matchplay.push(write.matchplayRow)
+  }
+  return { writes, final: acc }
 }

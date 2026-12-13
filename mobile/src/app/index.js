@@ -17,7 +17,7 @@ export default function Home() {
   )
 
   return (
-    <Screen logo="large">
+    <Screen logo="large" back={false}>
       <Eyebrow>GOLF SIDE GAMES</Eyebrow>
       <Heading size="xl" accessibilityLabel="Good golf. Bad decisions.">
         Good golf.{'\n'}
@@ -51,11 +51,16 @@ export default function Home() {
         </View>
       </View>
 
-      <Button
-        title={profile?.display_name ? `My Profile · ${profile.display_name}` : 'Create My Profile'}
-        variant="ghost"
-        onPress={() => router.push('/profile')}
-      />
+      <View style={styles.eventButtons}>
+        <Button
+          title={profile?.display_name ? 'My Profile' : 'Create Profile'}
+          variant="ghost"
+          style={styles.flex}
+          onPress={() => router.push('/profile')}
+          accessibilityHint={profile?.display_name ? `Signed in as ${profile.display_name}` : undefined}
+        />
+        <Button title="Standings" variant="ghost" style={styles.flex} onPress={() => router.push('/standings')} />
+      </View>
     </Screen>
   )
 }

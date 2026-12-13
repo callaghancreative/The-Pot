@@ -9,7 +9,7 @@ const pad = (list, filler) => [...list, ...Array(4).fill(filler)].slice(0, 4)
 
 // Player count, quick-pick chips (saved groups and golfers) and name fields.
 // names/profileIds are always 4 long; only the first playerCount are used.
-export function PlayerPicker({ playerCount, setPlayerCount, names, setNames, profileIds, setProfileIds, minPlayers = 2, label = 'PLAYER' }) {
+export function PlayerPicker({ playerCount, setPlayerCount, names, setNames, profileIds, setProfileIds, minPlayers = 2, label = 'PLAYER', showMissing = false }) {
   const { golferChoices, savedGroups } = useProfile()
 
   function toggleGolfer(choice) {
@@ -77,6 +77,7 @@ export function PlayerPicker({ playerCount, setPlayerCount, names, setNames, pro
           key={index}
           label={`${label} ${index + 1}`}
           value={name}
+          invalid={showMissing && !name.trim()}
           placeholder={`Player ${index + 1}`}
           onChangeText={value => {
             setNames(names.map((n, i) => (i === index ? value : n)))

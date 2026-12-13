@@ -149,6 +149,12 @@ export function ProfileProvider({ children }) {
         return data
       },
 
+      async removeGolfer(golfer) {
+        const { error } = await supabase.from('saved_golfers').delete().eq('id', golfer.id)
+        if (error) throw error
+        setSavedGolfers(current => current.filter(g => g.id !== golfer.id))
+      },
+
       async linkByCode(rawCode) {
         const me = requireUser()
         const code = rawCode.trim().toUpperCase().replace(/\s+/g, '')

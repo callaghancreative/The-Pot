@@ -49,7 +49,6 @@ export default function JoinEvent() {
       />
       <ErrorText>{error}</ErrorText>
       <Button title="Find Event" onPress={find} loading={busy} feedback="none" />
-      <Button title="Back" variant="ghost" onPress={() => router.back()} />
     </Screen>
   )
 }

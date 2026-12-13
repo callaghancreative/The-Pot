@@ -1,5 +1,7 @@
-import { forwardRef } from 'react'
+import { forwardRef, useCallback, useEffect, useRef, useState } from 'react'
+import { router } from 'expo-router'
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Image,
   Pressable,
@@ -14,10 +16,17 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { colors, fonts, minTouch, space } from '../lib/theme'
 import { haptic } from '../lib/haptics'
 
-export function Screen({ children, logo = 'small', refreshing, onRefresh, footer }) {
+// Every screen but Home gets a back button at the top left. `toast` shows a
+// short confirmation above the footer (see useToast).
+export const Screen = forwardRef(function Screen(
+  { children, logo = 'small', refreshing, onRefresh, footer, back = true, onBack, backLabel = 'Back', toast },
+  ref
+) {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      {back ? <BackBar onBack={onBack} label={backLabel} /> : null}
       <ScrollView
+        ref={ref}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -29,9 +38,60 @@ export function Screen({ children, logo = 'small', refreshing, onRefresh, footer
         {logo && <Logo size={logo} />}
         {children}
       </ScrollView>
+      {toast ? (
+        <View style={styles.toastWrap} pointerEvents="none">
+          <View style={styles.toast}>
+            <Text style={styles.toastText}>{toast}</Text>
+          </View>
+        </View>
+      ) : null}
       {footer ? <View style={styles.footer}>{footer}</View> : null}
     </SafeAreaView>
   )
+})
+
+export function goBack() {
+  if (router.canGoBack()) router.back()
+  else router.replace('/')
+}
+
+function BackBar({ onBack, label }) {
+  return (
+    <View style={styles.backBar}>
+      <Pressable
+        onPress={() => {
+          haptic.tap()
+          ;(onBack || goBack)()
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        hitSlop={8}
+        style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+      >
+        <Text style={styles.backChevron}>‹</Text>
+        <Text style={styles.backText}>{label}</Text>
+      </Pressable>
+    </View>
+  )
+}
+
+// A confirmation that shows for a few seconds and is read out by VoiceOver.
+export function useToast() {
+  const [message, setMessage] = useState('')
+  const timer = useRef(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const show = useCallback(text => {
+    clearTimeout(timer.current)
+    setMessage(text)
+    AccessibilityInfo.announceForAccessibility?.(text)
+    timer.current = setTimeout(() => setMessage(''), 3500)
+  }, [])
+  return [message, show]
+}
+
+// Reads a message out on both platforms (live regions only work on Android).
+export function announce(text) {
+  if (text) AccessibilityInfo.announceForAccessibility?.(text)
 }
 
 export function Logo({ size = 'small' }) {
@@ -127,13 +187,14 @@ export function SectionTitle({ title, detail }) {
 
 // One label/value line in a scoreboard. accessibilityLabel lets a row be read
 // as one sentence by VoiceOver/TalkBack instead of separate fragments.
-export function Row({ label, note, value, accessibilityLabel, highlight, last }) {
+export function Row({ label, note, value, accessibilityLabel, highlight, last, rank }) {
   return (
     <View
       style={[styles.row, last && styles.rowLast]}
       accessible
-      accessibilityLabel={accessibilityLabel || [label, note, value].filter(Boolean).join(', ')}
+      accessibilityLabel={(rank ? `${rank}, ` : '') + (accessibilityLabel || [label, note, value].filter(Boolean).join(', '))}
     >
+      {rank ? <Text style={styles.rowRank}>{rank}</Text> : null}
       <View style={styles.rowLabelWrap}>
         <Text style={styles.rowLabel}>{label}</Text>
         {note ? <Text style={styles.rowNote}>{note}</Text> : null}
@@ -143,15 +204,15 @@ export function Row({ label, note, value, accessibilityLabel, highlight, last })
   )
 }
 
-export const Field = forwardRef(function Field({ label, style, ...props }, ref) {
+export const Field = forwardRef(function Field({ label, style, invalid, ...props }, ref) {
   return (
     <View style={styles.fieldWrap}>
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
       <TextInput
         ref={ref}
         placeholderTextColor="rgba(246, 240, 228, 0.35)"
-        accessibilityLabel={label}
-        style={[styles.field, style]}
+        accessibilityLabel={invalid ? `${label}, required` : label}
+        style={[styles.field, invalid && styles.fieldInvalid, style]}
         {...props}
       />
     </View>
@@ -159,6 +220,9 @@ export const Field = forwardRef(function Field({ label, style, ...props }, ref) 
 })
 
 export function ErrorText({ children }) {
+  useEffect(() => {
+    if (typeof children === 'string') announce(children)
+  }, [children])
   if (!children) return null
   return (
     <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="assertive">
@@ -188,6 +252,13 @@ export function Pill({ children, selected, onPress, accessibilityLabel }) {
 
 export const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.forest },
+  backBar: { flexDirection: 'row', paddingHorizontal: space.sm, paddingTop: space.xs },
+  backButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, minWidth: 44, paddingHorizontal: space.sm, gap: 4 },
+  backChevron: { color: colors.gold, fontFamily: fonts.body, fontSize: 34, lineHeight: 36, marginTop: -4 },
+  backText: { color: colors.gold, fontFamily: fonts.bodyBold, fontSize: 17 },
+  toastWrap: { position: 'absolute', left: 0, right: 0, top: 56, alignItems: 'center', paddingHorizontal: space.lg },
+  toast: { backgroundColor: colors.cream, borderRadius: 18, paddingHorizontal: space.md, paddingVertical: 12, maxWidth: 420, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
+  toastText: { color: colors.forest, fontFamily: fonts.bodyBold, fontSize: 15, textAlign: 'center' },
   scroll: { padding: space.lg, paddingBottom: 64, gap: space.md },
   footer: { padding: space.md, paddingBottom: space.lg, borderTopWidth: 1, borderTopColor: colors.divider, backgroundColor: colors.forest },
   logoSmall: { width: 120, height: 66, alignSelf: 'center', marginBottom: space.sm },
@@ -240,6 +311,7 @@ export const styles = StyleSheet.create({
     minHeight: minTouch
   },
   rowLast: { borderBottomWidth: 0 },
+  rowRank: { width: 22, color: colors.gold, fontFamily: fonts.heading, fontSize: 18 },
   rowLabelWrap: { flex: 1, gap: 2 },
   rowLabel: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 16 },
   rowNote: { color: colors.creamMuted, fontFamily: fonts.body, fontSize: 13 },
@@ -258,6 +330,7 @@ export const styles = StyleSheet.create({
     fontSize: 18,
     paddingHorizontal: space.md
   },
+  fieldInvalid: { borderColor: colors.danger, borderWidth: 2 },
   error: { color: colors.danger, fontFamily: fonts.bodyBold, fontSize: 15 },
   pill: {
     borderRadius: 999,

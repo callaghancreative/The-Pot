@@ -3,9 +3,9 @@ import { haptic } from '../lib/haptics'
 import { colors, fonts, minTouch, space } from '../lib/theme'
 
 // A row of mutually exclusive choices (radio group).
-export function Segmented({ options, value, onChange, label }) {
+export function Segmented({ options, value, onChange, label, vertical }) {
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segmented}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, vertical && styles.vertical]}>
       {options.map(option => {
         const selected = option.value === value
         return (
@@ -18,9 +18,9 @@ export function Segmented({ options, value, onChange, label }) {
               if (!selected) haptic.tap()
               onChange(option.value)
             }}
-            style={({ pressed }) => [styles.segment, selected && styles.segmentActive, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.segment, vertical && styles.segmentVertical, selected && styles.segmentActive, pressed && styles.pressed]}
           >
-            <Text style={[styles.segmentText, selected && styles.segmentTextActive]} numberOfLines={2}>
+            <Text style={[styles.segmentText, selected && styles.segmentTextActive]} numberOfLines={vertical ? undefined : 2}>
               {option.label}
             </Text>
           </Pressable>
@@ -124,6 +124,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm,
     paddingVertical: 8
   },
+  vertical: { flexDirection: 'column', flexWrap: 'nowrap' },
+  segmentVertical: { flexBasis: 'auto', flexGrow: 0, alignSelf: 'stretch', paddingVertical: 12 },
   segmentActive: { backgroundColor: colors.gold, borderColor: colors.gold },
   segmentText: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 15, textAlign: 'center' },
   segmentTextActive: { color: colors.forest },

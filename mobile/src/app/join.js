@@ -54,7 +54,6 @@ export default function JoinRound() {
       />
       <ErrorText>{error}</ErrorText>
       <Button title="Join Round" onPress={join} loading={loading} />
-      <Button title="Back" variant="ghost" onPress={() => router.back()} />
     </Screen>
   )
 }

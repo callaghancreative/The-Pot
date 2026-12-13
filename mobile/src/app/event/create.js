@@ -37,7 +37,6 @@ export default function CreateEvent() {
       <Segmented label="Scoring basis" value={basis} onChange={setBasis} options={[{ value: 'nett', label: 'Nett' }, { value: 'gross', label: 'Gross' }]} />
       <ErrorText>{error}</ErrorText>
       <Button title="Create Event" onPress={submit} loading={busy} feedback="none" />
-      <Button title="Back" variant="ghost" onPress={() => router.back()} />
     </Screen>
   )
 }

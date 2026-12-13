@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../lib/supabase'
 import { ensureAnonymousUser } from './rounds'
-import { buildHoleWrite, buildSeasonRows, pairingOrders } from '../../../shared/hole.js'
+import { buildHoleWrite, buildSeasonRows, pairingOrders, replayFromHole } from '../../../shared/hole.js'
 import { buildHoleSequence, getPokerRevealTotalSteps, makeRoundCode } from '../../../shared/scoring.js'
 
 const HOSTED_KEY = 'thePotHostedRound'
@@ -187,12 +187,53 @@ export async function saveHole({ round, results, holeIndex, inputs }) {
       .update({ status: 'completed', completed_at: new Date().toISOString() })
       .eq('id', round.id)
     if (error) throw error
-    return { finished: true, hole }
+    return { finished: true, hole, write }
   }
 
   const { error } = await supabase.from('rounds').update({ current_hole: sequence[nextIndex] }).eq('id', round.id)
   if (error) throw error
-  return { finished: false, hole, nextHole: sequence[nextIndex] }
+  return { finished: false, hole, nextHole: sequence[nextIndex], write }
+}
+
+// Re-saves an earlier hole and re-scores every hole after it, so carryovers,
+// wolf stakes, poker cards and the matchplay state stay right. `playedCount`
+// is how many holes have been scored (18 once the round is finished).
+export async function editHole({ round, results, editIndex, playedCount, inputs }) {
+  const sequence = buildHoleSequence(round.starting_hole)
+  const replay = replayFromHole({ round, results, sequence, editIndex, playedCount, inputs })
+  if (replay.error) throw new Error(replay.error)
+  const edited = replay.writes[0]
+
+  const { error: scoresError } = await supabase
+    .from('round_hole_scores')
+    .upsert(edited.write.scoreRows, { onConflict: 'player_id,hole' })
+  if (scoresError) throw scoresError
+
+  const types = new Set(round.games.map(game => game.game_type))
+  for (const { hole, write } of replay.writes) {
+    for (const [type, table, rows] of [
+      ['wolf', 'wolf_results', write.wolfRow],
+      ['skins', 'skins_results', write.skinsRow],
+      ['poker', 'poker_results', write.pokerRows],
+      ['matchplay', 'matchplay_results', write.matchplayRow]
+    ]) {
+      if (!types.has(type)) continue
+      const { error: delError } = await supabase.from(table).delete().eq('round_id', round.id).eq('hole', hole)
+      if (delError) throw delError
+      if (!rows || (Array.isArray(rows) && !rows.length)) continue
+      const { error } = await supabase.from(table).insert(rows)
+      if (error) throw error
+    }
+  }
+
+  if (round.status === 'completed') {
+    const seasonRows = buildSeasonRows(round, replay.final.wolf, replay.final.skins, replay.final.poker, round.completed_at ? new Date(round.completed_at) : new Date())
+    if (seasonRows.length) {
+      const { error } = await supabase.from('season_results').upsert(seasonRows, { onConflict: 'round_id,profile_id' })
+      if (error) throw error
+    }
+  }
+  return { hole: edited.hole, write: edited.write }
 }
 
 // Removes the last scored hole's game results so it can be scored again.
