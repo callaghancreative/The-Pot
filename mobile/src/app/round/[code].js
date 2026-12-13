@@ -10,7 +10,7 @@ import { ResultsCard, resultsText } from '../../components/ResultsCard'
 import { shareViewAsImage } from '../../lib/shareImage'
 import { GAME_LABELS } from '../../lib/format'
 import { haptic } from '../../lib/haptics'
-import { colors, fonts, space } from '../../lib/theme'
+import { colors, fonts, radius, space } from '../../lib/theme'
 
 export default function LiveRound() {
   const { code } = useLocalSearchParams()
@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
     gap: 6,
     borderWidth: 1,
     borderColor: colors.gold,
-    borderRadius: 999,
+    borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: 6
   },

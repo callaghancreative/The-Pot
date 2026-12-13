@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import NetInfo from '@react-native-community/netinfo'
 import { StyleSheet, Text, View } from 'react-native'
-import { colors, fonts, space } from './theme'
+import { colors, fonts, radius, space } from './theme'
 
 export function useOnline() {
   const [online, setOnline] = useState(true)
@@ -45,6 +45,6 @@ export function OfflineBanner({ online, waiting }) {
 }
 
 const styles = StyleSheet.create({
-  banner: { backgroundColor: colors.gold, borderRadius: 14, padding: space.md },
+  banner: { backgroundColor: colors.gold, borderRadius: radius.lg, padding: space.md },
   text: { color: colors.forest, fontFamily: fonts.bodyBold, fontSize: 14 }
 })

@@ -1,6 +1,6 @@
 import { forwardRef } from 'react'
 import { Image, StyleSheet, Text, View } from 'react-native'
-import { colors, fonts, space } from '../lib/theme'
+import { colors, fonts, radius, space } from '../lib/theme'
 import { formatDollars, formatMoney } from '../lib/format'
 
 const dateFormat = new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -46,10 +46,10 @@ export const ResultsCard = forwardRef(function ResultsCard({ round, view }, ref)
 })
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.forest, borderRadius: 28, borderWidth: 2, borderColor: colors.gold, padding: space.lg, gap: space.sm },
+  card: { backgroundColor: colors.forest, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.gold, padding: space.lg, gap: space.sm },
   logo: { width: 140, height: 78, alignSelf: 'center' },
   eyebrow: { color: colors.gold, fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 2, textAlign: 'center' },
-  line: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 14 },
+  line: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.md },
   winnerLine: { backgroundColor: colors.gold },
   pos: { width: 28, color: colors.gold, fontFamily: fonts.heading, fontSize: 20 },
   name: { flex: 1, color: colors.cream, fontFamily: fonts.heading, fontSize: 20 },

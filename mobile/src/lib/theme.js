@@ -20,6 +20,10 @@ export const fonts = {
   bodyBold: 'Inter_600SemiBold'
 }
 
+// Corner sizes. Every box, button and field uses radius.lg; anything sitting
+// inside a box (choices, chips, ± buttons) uses radius.md so the curves nest.
+export const radius = { lg: 20, md: 14 }
+
 export const space = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 }
 
 // Minimum touch target (Apple HIG 44pt, Android 48dp): use 48 for both.

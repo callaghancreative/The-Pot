@@ -13,7 +13,7 @@ import {
   View
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { colors, fonts, minTouch, space } from '../lib/theme'
+import { colors, fonts, minTouch, radius, space } from '../lib/theme'
 import { haptic } from '../lib/haptics'
 
 // Every screen but Home gets a back button at the top left. `toast` shows a
@@ -257,7 +257,7 @@ export const styles = StyleSheet.create({
   backChevron: { color: colors.gold, fontFamily: fonts.body, fontSize: 34, lineHeight: 36, marginTop: -4 },
   backText: { color: colors.gold, fontFamily: fonts.bodyBold, fontSize: 17 },
   toastWrap: { position: 'absolute', left: 0, right: 0, top: 56, alignItems: 'center', paddingHorizontal: space.lg },
-  toast: { backgroundColor: colors.cream, borderRadius: 18, paddingHorizontal: space.md, paddingVertical: 12, maxWidth: 420, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
+  toast: { backgroundColor: colors.cream, borderRadius: radius.lg, paddingHorizontal: space.md, paddingVertical: 12, maxWidth: 420, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
   toastText: { color: colors.forest, fontFamily: fonts.bodyBold, fontSize: 15, textAlign: 'center' },
   scroll: { padding: space.lg, paddingBottom: 64, gap: space.md },
   footer: { padding: space.md, paddingBottom: space.lg, borderTopWidth: 1, borderTopColor: colors.divider, backgroundColor: colors.forest },
@@ -271,7 +271,7 @@ export const styles = StyleSheet.create({
   muted: { color: colors.creamMuted },
   button: {
     minHeight: minTouch + 6,
-    borderRadius: 999,
+    borderRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: space.lg,
@@ -292,7 +292,7 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.forestCard,
     borderColor: colors.goldBorder,
     borderWidth: 1,
-    borderRadius: 24,
+    borderRadius: radius.lg,
     paddingHorizontal: 20,
     paddingVertical: 14,
     gap: space.sm
@@ -321,7 +321,7 @@ export const styles = StyleSheet.create({
   fieldLabel: { color: colors.creamMuted, fontFamily: fonts.bodyBold, fontSize: 13, letterSpacing: 1 },
   field: {
     minHeight: minTouch + 6,
-    borderRadius: 16,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.goldBorder,
     backgroundColor: colors.forestDeep,
@@ -333,7 +333,7 @@ export const styles = StyleSheet.create({
   fieldInvalid: { borderColor: colors.danger, borderWidth: 2 },
   error: { color: colors.danger, fontFamily: fonts.bodyBold, fontSize: 15 },
   pill: {
-    borderRadius: 999,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.goldBorder,
     paddingHorizontal: 14,
