@@ -10,7 +10,7 @@ import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
 import { clearHostedRound, editHole, revealNextPokerHand, saveHole, setHostedRound, undoLastHole } from '../../data/host'
 import { buildRoundView } from '../../lib/roundView'
-import { OfflineBanner, useOnline, useRetryWhenOnline } from '../../lib/network'
+import { OfflineBanner, describeSaveError, useOnline, useRetryWhenOnline } from '../../lib/network'
 import { ResultsCard, resultsText } from '../../components/ResultsCard'
 import { shareViewAsImage } from '../../lib/shareImage'
 import { haptic } from '../../lib/haptics'
@@ -83,6 +83,7 @@ export default function HostRound() {
   const [partnerId, setPartnerId] = useState('')
   const [poker, setPoker] = useState({})
   const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const [error, setError] = useState('')
   const [showStandings, setShowStandings] = useState(false)
   const [bannerClosed, setBannerClosed] = useState(false)
@@ -140,13 +141,18 @@ export default function HostRound() {
 
   const inputs = { holeScores: scores, holePar: par, wolfPlayerId: wolfId, partnerPlayerId: partnerId, pokerSelections: poker }
 
-  async function lockHole() {
+  async function lockHole({ fromQueue = false } = {}) {
+    // A second tap before the button shows as busy must not start a second save.
+    if (savingRef.current) return
     setError('')
-    if (!online) {
+    // The queued save is replayed once the phone is back online; this
+    // closure's `online` is still the old offline value, so skip the check.
+    if (!online && !fromQueue) {
       haptic.warn()
-      retry.queue(lockHole)
+      retry.queue(() => lockHole({ fromQueue: true }))
       return
     }
+    savingRef.current = true
     setSaving(true)
     try {
       if (editing) {
@@ -165,8 +171,9 @@ export default function HostRound() {
       scrollRef.current?.scrollTo({ y: 0, animated: true })
     } catch (err) {
       haptic.error()
-      setError(err.message || 'Could not save the hole.')
+      setError(describeSaveError(err))
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }
@@ -272,7 +279,7 @@ export default function HostRound() {
               />
               <Button
                 title={saveTitle}
-                onPress={lockHole}
+                onPress={() => lockHole()}
                 loading={saving}
                 feedback="none"
                 style={styles.footerLock}

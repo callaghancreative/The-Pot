@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { ensureAnonymousUser } from './rounds'
+import { writeHoleRows } from './host'
 import { buildHoleWrite, pairingOrders } from '../../../shared/hole.js'
 import { makeEventCode, makeRoundCode } from '../../../shared/scoring.js'
 
@@ -227,12 +228,11 @@ export async function saveEventHole({ event, group, side, hole, par, scores, wol
     })
     if (write.error) throw new Error(write.error)
 
-    for (const [table, rows] of [['wolf_results', write.wolfRow], ['skins_results', write.skinsRow], ['poker_results', write.pokerRows]]) {
-      if (!rows || (Array.isArray(rows) && !rows.length)) continue
-      const { error: delError } = await supabase.from(table).delete().eq('round_id', sideRound.id).eq('hole', hole)
-      if (delError) throw delError
-      const { error } = await supabase.from(table).insert(rows)
-      if (error) throw error
+    // Upserted, so a retried or repeated save of this hole can't hit a duplicate error.
+    const types = new Set(sideRound.games.map(game => game.game_type))
+    for (const [type, table, rows] of [['wolf', 'wolf_results', write.wolfRow], ['skins', 'skins_results', write.skinsRow], ['poker', 'poker_results', write.pokerRows]]) {
+      if (!types.has(type)) continue
+      await writeHoleRows(table, sideRound.id, hole, rows)
     }
   }
 

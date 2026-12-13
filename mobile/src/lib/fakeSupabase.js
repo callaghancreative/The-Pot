@@ -91,6 +91,7 @@ class Query {
         const existing = rows.find(x => this.conflict.every(c => String(x[c]) === String(r[c])))
         if (existing) {
           Object.assign(existing, r)
+          notify(this.name, 'UPDATE', existing)
           return existing
         }
         const created = { id: uid(), created_at: now, ...(this.name === 'profiles' ? { golfer_code: 'DEMO42' } : {}), ...r }

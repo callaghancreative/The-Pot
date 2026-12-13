@@ -48,3 +48,14 @@ const styles = StyleSheet.create({
   banner: { backgroundColor: colors.gold, borderRadius: radius.lg, padding: space.md },
   text: { color: colors.forest, fontFamily: fonts.bodyBold, fontSize: 14 }
 })
+
+// A save that loses signal part-way shows React Native's raw "Network request
+// failed". Say what happened instead. Saving again is always safe: hole rows
+// are upserted, so a repeat replaces them.
+export function describeSaveError(err) {
+  const message = err?.message || ''
+  if (/network request failed|failed to fetch|load failed|networkerror/i.test(message)) {
+    return 'No signal, so this hole didn’t save. Your scores are still here. Tap save again once you have signal.'
+  }
+  return message || 'Could not save the hole.'
+}

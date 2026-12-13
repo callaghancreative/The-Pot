@@ -134,9 +134,14 @@ export function useLiveRound(roundCode) {
       .channel(`live-round-${roundId}-${Date.now()}`)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rounds', filter: `id=eq.${roundId}` }, scheduleReload)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wolf_results', filter }, scheduleReload)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'wolf_results', filter }, scheduleReload)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'skins_results', filter }, scheduleReload)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'skins_results', filter }, scheduleReload)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'poker_results', filter }, scheduleReload)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'poker_results', filter }, scheduleReload)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'matchplay_results', filter }, scheduleReload)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'matchplay_results', filter }, scheduleReload)
+      // Re-saving a hole updates its rows in place (UPDATE above).
       // Undo Last Hole deletes rows; DELETE events can't be filtered by column.
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'wolf_results' }, onDelete)
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'skins_results' }, onDelete)

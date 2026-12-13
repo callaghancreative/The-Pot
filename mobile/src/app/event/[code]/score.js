@@ -8,7 +8,7 @@ import { Segmented, Stepper } from '../../../components/controls'
 import { RoundScoreboard } from '../../../components/RoundScoreboard'
 import { fetchSideRound, holePar, saveEventHole, savedEventScores, useLiveEvent } from '../../../data/events'
 import { buildRoundView } from '../../../lib/roundView'
-import { OfflineBanner, useOnline, useRetryWhenOnline } from '../../../lib/network'
+import { OfflineBanner, describeSaveError, useOnline, useRetryWhenOnline } from '../../../lib/network'
 import { haptic } from '../../../lib/haptics'
 import { colors, fonts, minTouch, radius, space } from '../../../lib/theme'
 import { getScheduledWolf, makePokerSelections } from '../../../../../shared/scoring.js'
@@ -35,6 +35,7 @@ export default function EventScoring() {
   const [partnerId, setPartnerId] = useState('')
   const [poker, setPoker] = useState({})
   const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const [error, setError] = useState('')
   const [showPot, setShowPot] = useState(false)
   const scrollRef = useRef(null)
@@ -89,13 +90,18 @@ export default function EventScoring() {
   const hasGame = type => Boolean(sideRound?.games.some(g => g.game_type === type))
   const roundPlayerFor = p => sideRound?.players.find(rp => rp.id === p.round_player_id || Number(rp.player_order) === Number(p.player_order))
 
-  async function save() {
+  async function save({ fromQueue = false } = {}) {
+    // A second tap before the button shows as busy must not start a second save.
+    if (savingRef.current) return
     setError('')
-    if (!online) {
+    // The queued save is replayed once the phone is back online; this
+    // closure's `online` is still the old offline value, so skip the check.
+    if (!online && !fromQueue) {
       haptic.warn()
-      retry.queue(save)
+      retry.queue(() => save({ fromQueue: true }))
       return
     }
+    savingRef.current = true
     setSaving(true)
     try {
       // Side-game poker flags are keyed by side-round player.
@@ -121,8 +127,9 @@ export default function EventScoring() {
       }
     } catch (err) {
       haptic.error()
-      setError(err.message || 'Could not save the hole.')
+      setError(describeSaveError(err))
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }
@@ -138,7 +145,7 @@ export default function EventScoring() {
             {sideView ? (
               <Button title="Group Pot" variant="secondary" onPress={() => setShowPot(true)} style={styles.footerSide} accessibilityHint="Opens your group's side-game standings" />
             ) : null}
-            <Button title={hole === 18 ? 'Save & Finish' : `Save Hole ${hole}`} onPress={save} loading={saving} feedback="none" style={styles.footerMain} />
+            <Button title={hole === 18 ? 'Save & Finish' : `Save Hole ${hole}`} onPress={() => save()} loading={saving} feedback="none" style={styles.footerMain} />
           </View>
         </View>
       }
