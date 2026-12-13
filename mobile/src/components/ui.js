@@ -279,9 +279,9 @@ export const styles = StyleSheet.create({
     borderWidth: 2
   },
   buttonPrimary: { backgroundColor: colors.gold, borderColor: colors.gold },
-  buttonSecondary: { backgroundColor: 'rgba(16, 42, 35, 0.7)', borderColor: colors.gold },
+  buttonSecondary: { backgroundColor: colors.goldTint, borderColor: 'transparent' },
   buttonGhost: { backgroundColor: 'transparent', borderColor: 'transparent' },
-  buttonDanger: { backgroundColor: 'transparent', borderColor: colors.danger },
+  buttonDanger: { backgroundColor: colors.dangerTint, borderColor: 'transparent' },
   buttonText: { fontFamily: fonts.bodyBold, fontSize: 17 },
   buttonTextPrimary: { color: colors.forest },
   buttonTextSecondary: { color: colors.gold },
@@ -335,10 +335,10 @@ export const styles = StyleSheet.create({
   pill: {
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.goldBorder,
+    borderColor: 'transparent',
     paddingHorizontal: 14,
     paddingVertical: 8,
-    backgroundColor: colors.forestDeep
+    backgroundColor: colors.creamTint
   },
   pillPressable: { minHeight: minTouch, justifyContent: 'center' },
   pillSelected: { backgroundColor: colors.gold, borderColor: colors.gold },

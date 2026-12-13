@@ -474,8 +474,7 @@ const styles = StyleSheet.create({
     width: minTouch + 4,
     height: minTouch + 4,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.gold,
+    backgroundColor: colors.goldTint,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -518,8 +517,8 @@ const styles = StyleSheet.create({
     minHeight: minTouch,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.goldBorder,
-    backgroundColor: colors.forestDeep,
+    borderColor: 'transparent',
+    backgroundColor: colors.creamTint,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4

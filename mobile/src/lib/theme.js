@@ -10,6 +10,10 @@ export const colors = {
   sage: '#6C8A74',
   goldBorder: 'rgba(245, 169, 0, 0.22)',
   divider: 'rgba(246, 240, 228, 0.08)',
+  // Soft fills for controls: buttons and choices sit on a tint, not an outline.
+  goldTint: 'rgba(245, 169, 0, 0.14)',
+  creamTint: 'rgba(246, 240, 228, 0.08)',
+  dangerTint: 'rgba(229, 115, 92, 0.14)',
   danger: '#E5735C',
   positive: '#8FCB9B'
 }
