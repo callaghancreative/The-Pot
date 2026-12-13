@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Alert, Share, StyleSheet, Text, View } from 'react-native'
+import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { useKeepAwake } from 'expo-keep-awake'
-import { Body, Button, Card, ErrorText, Eyebrow, Heading, Pill, Screen, SectionTitle } from '../../components/ui'
+import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle, useToast } from '../../components/ui'
 import { Segmented, Stepper } from '../../components/controls'
 import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
-import { clearHostedRound, revealNextPokerHand, saveHole, setHostedRound, undoLastHole } from '../../data/host'
+import { clearHostedRound, editHole, revealNextPokerHand, saveHole, setHostedRound, undoLastHole } from '../../data/host'
 import { buildRoundView } from '../../lib/roundView'
 import { OfflineBanner, useOnline, useRetryWhenOnline } from '../../lib/network'
 import { ResultsCard, resultsText } from '../../components/ResultsCard'
 import { shareViewAsImage } from '../../lib/shareImage'
 import { haptic } from '../../lib/haptics'
-import { colors, fonts, space } from '../../lib/theme'
-import { buildHoleSequence, getScheduledWolf, makePokerSelections } from '../../../../shared/scoring.js'
-import { readRoundHole, togglePokerFlag } from '../../../../shared/hole.js'
+import { colors, fonts, minTouch, space } from '../../lib/theme'
+import { buildHoleSequence, getScheduledWolf, getSkinsTeams, makePokerSelections } from '../../../../shared/scoring.js'
+import { readRoundHole, savedHoleInputs, togglePokerFlag } from '../../../../shared/hole.js'
 
 const POKER_FLAGS = [
   { key: 'onePutt', label: '1-putt', detail: '+1 card' },
@@ -34,6 +35,27 @@ function scoreName(score, par) {
   return `+${diff}`
 }
 
+// One line on what a saved hole did, for the confirmation toast.
+function holeSummary(round, write, hole, edited) {
+  const name = id => round.players.find(p => p.id === id)?.name
+  const parts = [edited ? `Hole ${hole} updated` : `Hole ${hole} saved`]
+  if (write?.wolfRow) {
+    const wolf = name(write.wolfRow.wolf_player_id)
+    if (write.wolfRow.result === 'win') parts.push(`${wolf} won the wolf`)
+    else if (write.wolfRow.result === 'loss') parts.push(`${wolf} lost the wolf`)
+    else parts.push('Wolf halved')
+  }
+  if (write?.skinsRow) {
+    const winner = write.skinsRow.winner_player_id
+      ? name(write.skinsRow.winner_player_id)
+      : getSkinsTeams(round).find(team => team.id === write.skinsRow.winner_team)?.label
+    const won = Number(write.skinsRow.skins_won || 0)
+    if (winner && won) parts.push(`${winner} won ${won} ${won === 1 ? 'skin' : 'skins'}`)
+    else parts.push('Skin carries over')
+  }
+  return parts.join(' · ')
+}
+
 export default function HostRound() {
   useKeepAwake()
   const { code, created } = useLocalSearchParams()
@@ -41,10 +63,18 @@ export default function HostRound() {
   const { round, results, error: loadError, loading, refreshing, refresh, reload } = useLiveRound(roundCode)
   const view = useMemo(() => (round && results ? buildRoundView(round, results) : null), [round, results])
   const cardRef = useRef(null)
+  const scrollRef = useRef(null)
+  const [toast, showToast] = useToast()
 
-  const holeIndex = view ? (view.isComplete ? 18 : view.holeIndex) : 0
+  // How many holes are scored, and which one is on screen. `viewIndex` is
+  // null for the next hole to play, or the index of an earlier hole being edited.
+  const playedCount = view ? (view.isComplete ? 18 : view.holeIndex) : 0
+  const [viewIndex, setViewIndex] = useState(null)
+  const holeIndex = viewIndex ?? playedCount
+  const editing = holeIndex < playedCount
   const sequence = round ? buildHoleSequence(round.starting_hole) : []
   const hole = sequence[holeIndex]
+  const onHole = holeIndex < 18
 
   const [scores, setScores] = useState({})
   const [par, setPar] = useState(4)
@@ -53,19 +83,34 @@ export default function HostRound() {
   const [poker, setPoker] = useState({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [showStandings, setShowStandings] = useState(false)
+  const [bannerClosed, setBannerClosed] = useState(false)
   const online = useOnline()
   const retry = useRetryWhenOnline(online)
 
-  // Fresh inputs whenever we land on a new hole (pre-filled if it was scored before).
-  const holeKey = round ? `${round.id}-${holeIndex}` : ''
+  // Fresh inputs whenever a different hole is on screen: a saved hole shows
+  // exactly what was entered, the next hole starts at par with the scheduled wolf.
+  const holeKey = round ? `${round.id}-${holeIndex}-${playedCount}` : ''
   useEffect(() => {
-    if (!round || !results || holeIndex >= 18) return
-    const saved = readRoundHole(results.scores, hole)
-    setScores(saved.scores)
-    setPar(saved.par)
-    setPartnerId('')
-    setPoker(makePokerSelections(round.players))
-    setWolfId(getScheduledWolf(round, holeIndex, results.wolf)?.id || '')
+    if (!round || !results || !onHole) return
+    if (editing) {
+      const saved = savedHoleInputs(round, results, hole)
+      setScores(saved.holeScores)
+      setPar(saved.holePar)
+      setWolfId(saved.wolfPlayerId)
+      setPartnerId(saved.partnerPlayerId)
+      setPoker(saved.pokerSelections)
+    } else {
+      const saved = readRoundHole(results.scores, hole)
+      setScores(saved.scores)
+      setPar(saved.par)
+      setPartnerId('')
+      setPoker(makePokerSelections(round.players))
+      setWolfId(getScheduledWolf(round, holeIndex, results.wolf)?.id || '')
+    }
+    setError('')
+    // A new hole always starts at the top, so the hole number and wolf are in view.
+    scrollRef.current?.scrollTo({ y: 0, animated: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holeKey])
 
@@ -75,14 +120,14 @@ export default function HostRound() {
 
   if (loading) {
     return (
-      <Screen>
+      <Screen backLabel="Home">
         <Body muted>Loading round {roundCode}…</Body>
       </Screen>
     )
   }
   if (!round || !view) {
     return (
-      <Screen>
+      <Screen backLabel="Home">
         <ErrorText>{loadError || 'Round not found.'}</ErrorText>
         <Button title="Home" variant="secondary" onPress={() => router.replace('/')} />
       </Screen>
@@ -91,6 +136,8 @@ export default function HostRound() {
 
   const shareRound = () =>
     Share.share({ message: `Follow our round live on THE POT. Code: ${round.round_code}\nhttps://the-pot-golf.netlify.app/?round=${round.round_code}` })
+
+  const inputs = { holeScores: scores, holePar: par, wolfPlayerId: wolfId, partnerPlayerId: partnerId, pokerSelections: poker }
 
   async function lockHole() {
     setError('')
@@ -101,15 +148,20 @@ export default function HostRound() {
     }
     setSaving(true)
     try {
-      const outcome = await saveHole({
-        round,
-        results,
-        holeIndex,
-        inputs: { holeScores: scores, holePar: par, wolfPlayerId: wolfId, partnerPlayerId: partnerId, pokerSelections: poker }
-      })
-      if (outcome.finished) haptic.win()
-      else haptic.confirm()
-      await reload()
+      if (editing) {
+        const outcome = await editHole({ round, results, editIndex: holeIndex, playedCount, inputs })
+        haptic.confirm()
+        await reload()
+        setViewIndex(null)
+        showToast(holeSummary(round, outcome.write, outcome.hole, true))
+      } else {
+        const outcome = await saveHole({ round, results, holeIndex, inputs })
+        if (outcome.finished) haptic.win()
+        else haptic.confirm()
+        await reload()
+        showToast(outcome.finished ? 'Round finished' : holeSummary(round, outcome.write, outcome.hole, false))
+      }
+      scrollRef.current?.scrollTo({ y: 0, animated: true })
     } catch (err) {
       haptic.error()
       setError(err.message || 'Could not save the hole.')
@@ -119,9 +171,8 @@ export default function HostRound() {
   }
 
   function confirmUndo() {
-    const played = holeIndex >= 18 ? 18 : holeIndex
-    if (played <= 0) return
-    const undoHole = sequence[played - 1]
+    if (playedCount <= 0) return
+    const undoHole = sequence[playedCount - 1]
     haptic.warn()
     Alert.alert(`Undo hole ${undoHole}?`, 'Its Wolf, Skins, Poker and Matchplay results will be removed so you can score it again.', [
       { text: 'Cancel', style: 'cancel' },
@@ -131,9 +182,11 @@ export default function HostRound() {
         onPress: async () => {
           setSaving(true)
           try {
-            await undoLastHole({ round, holeIndex })
+            await undoLastHole({ round, holeIndex: playedCount })
+            setViewIndex(null)
             await reload()
           } catch (err) {
+            haptic.error()
             setError(err.message || 'Could not undo the last hole.')
           } finally {
             setSaving(false)
@@ -150,6 +203,7 @@ export default function HostRound() {
       haptic.flip()
       await reload()
     } catch (err) {
+      haptic.error()
       setError(err.message || 'Could not reveal the next hand.')
     } finally {
       setSaving(false)
@@ -170,50 +224,77 @@ export default function HostRound() {
     ])
   }
 
+  const goToHole = index => {
+    haptic.tap()
+    setViewIndex(index >= playedCount ? null : index)
+  }
+
   const others = round.players.filter(p => p.id !== wolfId)
   const isLastSpotlight = view.pokerSpotlightIndex >= round.players.length - 1 && view.pokerSpotlightFlipped
+  const showBanner = created === '1' && view.holesScored === 0 && !bannerClosed
+  const saveTitle = editing ? `Save Changes to Hole ${hole}` : holeIndex === 17 ? 'Lock Hole & Settle the Pot' : `Lock Hole ${hole}`
+
+  const holeNav = (
+    <View style={styles.holeNav}>
+      <NavButton direction="previous" disabled={holeIndex <= 0} onPress={() => goToHole(holeIndex - 1)} />
+      <View style={styles.holeTitle}>
+        <Eyebrow>SCORING · {round.round_code}</Eyebrow>
+        <Heading accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>
+          {onHole ? `Hole ${hole}` : 'Finished'}
+        </Heading>
+        <Body muted style={styles.small}>
+          {!onHole ? '18 holes scored' : editing ? 'Editing a saved hole' : `${holeIndex + 1} of 18`}
+        </Body>
+      </View>
+      <NavButton direction="next" disabled={holeIndex >= playedCount || (view.isComplete && holeIndex >= 18)} onPress={() => goToHole(holeIndex + 1)} />
+    </View>
+  )
 
   return (
     <Screen
+      ref={scrollRef}
+      backLabel="Home"
       refreshing={refreshing}
       onRefresh={refresh}
+      toast={toast}
       footer={
-        !view.isComplete ? (
+        onHole ? (
           <View style={{ gap: space.sm }}>
             <ErrorText>{error}</ErrorText>
             <Button
-              title={holeIndex === 17 ? 'Lock Hole & Settle the Pot' : `Lock Hole ${hole}`}
+              title={saveTitle}
               onPress={lockHole}
               loading={saving}
               feedback="none"
-              accessibilityHint="Saves these scores and moves to the next hole"
+              accessibilityHint={editing ? 'Saves the changes and re-scores the holes after it' : 'Saves these scores and moves to the next hole'}
             />
+            {editing ? <Button title="Back to Current Hole" variant="ghost" onPress={() => goToHole(playedCount)} style={styles.footerGhost} /> : null}
           </View>
         ) : null
       }
     >
-      {created === '1' && view.holesScored === 0 && (
-        <Card style={styles.createdCard}>
-          <Eyebrow>ROUND CREATED</Eyebrow>
-          <Text style={styles.code} accessibilityLabel={`Round code ${round.round_code.split('').join(' ')}`}>{round.round_code}</Text>
-          <Body muted style={{ textAlign: 'center' }}>Share the code so the group can follow live.</Body>
-          <Button title="Share Code" variant="secondary" onPress={shareRound} />
-        </Card>
+      {showBanner && (
+        <View style={styles.banner}>
+          <View style={{ flex: 1 }} accessible accessibilityLabel={`Round code ${round.round_code.split('').join(' ')}. Share it so the group can follow live.`}>
+            <Text style={styles.bannerCode}>{round.round_code}</Text>
+            <Text style={styles.bannerText}>Share this code so the group can follow live.</Text>
+          </View>
+          <Button title="Share" variant="secondary" onPress={shareRound} style={styles.bannerShare} />
+          <Pressable onPress={() => setBannerClosed(true)} accessibilityRole="button" accessibilityLabel="Hide round code" hitSlop={8} style={styles.bannerClose}>
+            <Text style={styles.bannerCloseText}>✕</Text>
+          </Pressable>
+        </View>
       )}
 
       <OfflineBanner online={online} waiting={retry.waiting} />
-      <View style={styles.topbar}>
-        <View style={{ flex: 1 }}>
-          <Eyebrow>SCORING · {round.round_code}</Eyebrow>
-          <Heading accessibilityLiveRegion="polite">{view.isComplete ? 'Finished' : `Hole ${hole}`}</Heading>
-          {!view.isComplete && <Body muted>{holeIndex + 1} of 18</Body>}
-        </View>
-        <Button title="Share" variant="secondary" onPress={shareRound} style={styles.shareButton} />
-      </View>
+      {holeNav}
 
-      {!view.isComplete && (
+      {onHole && (
         <>
-          <WolfBanner view={{ ...view, currentWolf: round.players.find(p => p.id === wolfId) || view.currentWolf }} />
+          {!editing && <WolfBanner view={{ ...view, currentWolf: round.players.find(p => p.id === wolfId) || view.currentWolf }} />}
+          {editing && view.hasPoker && (
+            <Body muted style={styles.small}>Saving changes re-scores every hole after this one, and may change the poker cards dealt after it.</Body>
+          )}
 
           <Card>
             <Stepper label="Par" value={par} min={3} max={5} onChange={setPar} />
@@ -237,6 +318,7 @@ export default function HostRound() {
                     max={20}
                     large
                     hideLabel
+                    format={v => String(v)}
                     onChange={next => setScores(current => ({ ...current, [player.id]: String(next) }))}
                   />
                 </View>
@@ -273,71 +355,146 @@ export default function HostRound() {
             <>
               <SectionTitle title="3-Putt Poker" detail="Birdies, eagles and wipes come from the score" />
               <Card>
-                {round.players.map(player => (
-                  <View key={player.id} style={styles.pokerPlayer}>
-                    <Text style={styles.playerName}>{player.name}</Text>
+                {round.players.map((player, i) => (
+                  <View key={player.id} style={[styles.pokerPlayer, i === round.players.length - 1 && styles.last]}>
+                    <Text style={styles.pokerName}>{player.name}</Text>
                     <View style={styles.flags}>
-                      {POKER_FLAGS.map(flag => (
-                        <Pill
-                          key={flag.key}
-                          selected={poker[player.id]?.[flag.key]}
-                          accessibilityLabel={`${player.name} ${flag.label}, ${flag.detail}`}
-                          onPress={() => setPoker(current => ({ ...current, [player.id]: togglePokerFlag(current[player.id], flag.key) }))}
-                        >
-                          {flag.label}
-                        </Pill>
-                      ))}
+                      {POKER_FLAGS.map(flag => {
+                        const selected = Boolean(poker[player.id]?.[flag.key])
+                        return (
+                          <Pressable
+                            key={flag.key}
+                            onPress={() => {
+                              haptic.tap()
+                              setPoker(current => ({ ...current, [player.id]: togglePokerFlag(current[player.id], flag.key) }))
+                            }}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: selected }}
+                            accessibilityLabel={`${player.name} ${flag.label}, ${flag.detail}`}
+                            style={({ pressed }) => [styles.flag, selected && styles.flagOn, pressed && { opacity: 0.8 }]}
+                          >
+                            <Text style={[styles.flagText, selected && styles.flagTextOn]} numberOfLines={1} adjustsFontSizeToFit>
+                              {flag.label}
+                            </Text>
+                          </Pressable>
+                        )
+                      })}
                     </View>
                   </View>
                 ))}
               </Card>
             </>
           )}
+
+          {!editing && (
+            <Button
+              title="See Standings"
+              variant="secondary"
+              onPress={() => setShowStandings(true)}
+              accessibilityHint="Opens the live pot and every game's standings"
+            />
+          )}
         </>
       )}
 
-      <RoundScoreboard
-        round={round}
-        view={view}
-        showdownFooter={
-          <Button
-            title={
-              view.pokerSpotlightFlipped
-                ? isLastSpotlight
-                  ? 'Announce the Winner'
-                  : 'Next Player'
-                : 'Flip Cards'
-            }
-            onPress={revealNext}
-            loading={saving}
-            feedback="none"
-          />
-        }
-      />
-
-      {view.isComplete && view.pokerRevealComplete && (
+      {!onHole && (
         <>
-          <SectionTitle title="Share the results" />
-          <ResultsCard ref={cardRef} round={round} view={view} />
-          <Button
-            title="Share Results"
-            onPress={() => shareViewAsImage(cardRef, { title: 'THE POT results', fallbackText: resultsText(round, view) })}
-            accessibilityHint="Shares a picture of the final results"
+          <RoundScoreboard
+            round={round}
+            view={view}
+            showdownFooter={
+              <Button
+                title={view.pokerSpotlightFlipped ? (isLastSpotlight ? 'Announce the Winner' : 'Next Player') : 'Flip Cards'}
+                onPress={revealNext}
+                loading={saving}
+                feedback="none"
+              />
+            }
           />
+          {view.pokerRevealComplete && (
+            <>
+              <SectionTitle title="Share the results" />
+              <ResultsCard ref={cardRef} round={round} view={view} />
+              <Button
+                title="Share Results"
+                onPress={() => shareViewAsImage(cardRef, { title: 'THE POT results', fallbackText: resultsText(round, view) })}
+                accessibilityHint="Shares a picture of the final results"
+              />
+            </>
+          )}
+          <ErrorText>{error}</ErrorText>
+          <Body muted style={[styles.small, { textAlign: 'center' }]}>Spotted a mistake? Use the ‹ arrow to go back and fix any hole.</Body>
         </>
       )}
-      {view.isComplete && <ErrorText>{error}</ErrorText>}
-      {holeIndex > 0 && <Button title="Undo Last Hole" variant="ghost" onPress={confirmUndo} disabled={saving} />}
-      <Button title={view.isComplete ? 'Done' : 'Leave Round'} variant="ghost" onPress={leave} />
+
+      {!editing && playedCount > 0 && <Button title="Undo Last Hole" variant="ghost" onPress={confirmUndo} disabled={saving} />}
+      {!editing && <Button title={view.isComplete ? 'Done' : 'Leave Round'} variant="ghost" onPress={leave} />}
+      <Button title="Share Round Code" variant="ghost" onPress={shareRound} />
+
+      <Modal visible={showStandings} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowStandings(false)}>
+        <SafeAreaView style={styles.sheet} edges={['top', 'bottom', 'left', 'right']}>
+          <View style={styles.sheetHeader}>
+            <Heading size="md">Standings · after {view.holesScored} {view.holesScored === 1 ? 'hole' : 'holes'}</Heading>
+            <Button title="Done" variant="ghost" onPress={() => setShowStandings(false)} style={styles.sheetDone} />
+          </View>
+          <ScrollView contentContainerStyle={styles.sheetBody}>
+            <RoundScoreboard round={round} view={view} />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </Screen>
   )
 }
 
+function NavButton({ direction, disabled, onPress }) {
+  const previous = direction === 'previous'
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={previous ? 'Previous hole' : 'Next hole'}
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      hitSlop={6}
+      style={({ pressed }) => [styles.navButton, disabled && styles.navDisabled, pressed && { opacity: 0.75 }]}
+    >
+      <Text style={styles.navText}>{previous ? '‹' : '›'}</Text>
+    </Pressable>
+  )
+}
+
 const styles = StyleSheet.create({
-  topbar: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  shareButton: { paddingHorizontal: space.md, minHeight: 44 },
-  createdCard: { alignItems: 'center', paddingVertical: space.lg },
-  code: { color: colors.gold, fontFamily: fonts.heading, fontSize: 56, letterSpacing: 10 },
+  small: { fontSize: 13 },
+  holeNav: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  holeTitle: { flex: 1, alignItems: 'center', gap: 2 },
+  navButton: {
+    width: minTouch + 4,
+    height: minTouch + 4,
+    borderRadius: (minTouch + 4) / 2,
+    borderWidth: 2,
+    borderColor: colors.gold,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  navDisabled: { opacity: 0.3 },
+  navText: { color: colors.gold, fontFamily: fonts.body, fontSize: 34, lineHeight: 38, marginTop: -4 },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    backgroundColor: colors.forestCard,
+    borderColor: colors.gold,
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingVertical: space.sm,
+    paddingLeft: space.md,
+    paddingRight: space.xs
+  },
+  bannerCode: { color: colors.gold, fontFamily: fonts.heading, fontSize: 26, letterSpacing: 4 },
+  bannerText: { color: colors.creamMuted, fontFamily: fonts.body, fontSize: 13 },
+  bannerShare: { minHeight: 44, paddingHorizontal: space.md, paddingVertical: 8 },
+  bannerClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  bannerCloseText: { color: colors.creamMuted, fontSize: 18 },
   scoreRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -350,6 +507,26 @@ const styles = StyleSheet.create({
   playerName: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 18 },
   scoreName: { color: colors.creamMuted, fontFamily: fonts.body, fontSize: 14 },
   under: { color: colors.gold },
-  pokerPlayer: { gap: space.sm, paddingVertical: space.sm },
-  flags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }
+  pokerPlayer: { gap: 6, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: colors.divider },
+  pokerName: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 16 },
+  flags: { flexDirection: 'row', gap: 6 },
+  flag: {
+    flex: 1,
+    minHeight: minTouch,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.goldBorder,
+    backgroundColor: colors.forestDeep,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4
+  },
+  flagOn: { backgroundColor: colors.gold, borderColor: colors.gold },
+  flagText: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 14 },
+  flagTextOn: { color: colors.forest },
+  footerGhost: { minHeight: 44, paddingVertical: 6 },
+  sheet: { flex: 1, backgroundColor: colors.forest },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.md, gap: space.sm },
+  sheetDone: { minHeight: 44, paddingHorizontal: space.sm },
+  sheetBody: { padding: space.lg, paddingBottom: 64 }
 })

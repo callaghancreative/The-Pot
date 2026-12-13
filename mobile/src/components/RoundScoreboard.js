@@ -1,8 +1,25 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { Body, Card, Eyebrow, Heading, Row, SectionTitle } from './ui'
-import { PokerCard } from './PokerCard'
+import { PokerCard, spokenCard } from './PokerCard'
 import { colors, fonts, space } from '../lib/theme'
 import { formatDollars, formatMoney, formatSigned, spokenMoney } from '../lib/format'
+
+// Players sorted best first, with shared positions for ties (1, 2, 2, 4).
+function ranked(players, valueOf) {
+  const sorted = players.map(player => ({ player, value: Number(valueOf(player) || 0) })).sort((a, b) => b.value - a.value)
+  return sorted.map((item, i) => ({ ...item, rank: sorted.findIndex(o => o.value === item.value) + 1, last: i === sorted.length - 1 }))
+}
+
+// The five cards that make the hand, then whatever else was dealt.
+export function splitHand(cards, hand) {
+  const best = hand?.cards?.length ? hand.cards : cards
+  const rest = [...cards]
+  best.forEach(card => {
+    const at = rest.indexOf(card)
+    if (at >= 0) rest.splice(at, 1)
+  })
+  return { best, rest }
+}
 
 export function WolfBanner({ view }) {
   if (!view.hasWolf || view.isComplete) return null
@@ -24,17 +41,20 @@ export function RoundScoreboard({ round, view, showdownFooter }) {
   const players = round.players
   return (
     <View style={{ gap: space.sm }}>
+      {!view.isComplete && <PotSection round={round} view={view} />}
+
       {view.hasWolf && (
         <>
           <SectionTitle title="Wolf Standings" detail={`${view.wolfResults.length} holes scored`} />
           <Card>
-            {players.map((player, i) => (
+            {ranked(players, p => view.wolfTotals[p.id]).map(({ player, value, rank, last }) => (
               <Row
                 key={player.id}
+                rank={rank}
                 label={player.name}
-                value={formatSigned(view.wolfTotals[player.id])}
-                accessibilityLabel={`${player.name}, ${formatSigned(view.wolfTotals[player.id])} Wolf points`}
-                last={i === players.length - 1}
+                value={formatSigned(value)}
+                accessibilityLabel={`${player.name}, ${formatSigned(value)} Wolf points`}
+                last={last}
               />
             ))}
           </Card>
@@ -50,8 +70,8 @@ export function RoundScoreboard({ round, view, showdownFooter }) {
                   const skins = team.players.length ? view.skinsTotals[team.players[0].id] || 0 : 0
                   return <Row key={team.id} label={team.label} value={`${skins} ${skins === 1 ? 'skin' : 'skins'}`} last={i === view.skinsTeams.length - 1} />
                 })
-              : players.map((player, i) => (
-                  <Row key={player.id} label={player.name} value={String(view.skinsTotals[player.id] || 0)} accessibilityLabel={`${player.name}, ${view.skinsTotals[player.id] || 0} skins`} last={i === players.length - 1} />
+              : ranked(players, p => view.skinsTotals[p.id]).map(({ player, value, rank, last }) => (
+                  <Row key={player.id} rank={rank} label={player.name} value={String(value)} accessibilityLabel={`${player.name}, ${value} skins`} last={last} />
                 ))}
           </Card>
           {view.skinsSettings.mode === 'team' && view.skinsResults.length > 0 && (
@@ -80,41 +100,24 @@ export function RoundScoreboard({ round, view, showdownFooter }) {
         <>
           <SectionTitle title="Team Matchplay" detail="Lunch" />
           <Card>
-            <Row label={view.matchplay.teamLabel || 'Match'} value={view.matchplay.statusText} highlight last />
+            <View style={styles.match} accessible accessibilityLabel={[view.matchplay.teamLabel, view.matchplay.statusText].filter(Boolean).join(', ')}>
+              {view.matchplay.teamLabel ? <Text style={styles.matchTeams}>{view.matchplay.teamLabel}</Text> : null}
+              <Text style={styles.matchStatus}>{view.matchplay.statusText}</Text>
+            </View>
           </Card>
         </>
       )}
 
       {view.hasPoker && <PokerSection round={round} view={view} showdownFooter={showdownFooter} />}
 
-      <SectionTitle title={view.isComplete ? 'Final Pot' : 'Live Pot'} detail={view.isComplete ? 'Final balance' : 'Current position'} />
-      <Card>
-        {players.map((player, i) => {
-          const pos = view.combinedPositions[player.id] || { wolf: 0, skins: 0, poker: 0, total: 0 }
-          const parts = [
-            view.hasWolf && `Wolf ${formatMoney(pos.wolf)}`,
-            view.hasSkins && `Skins ${formatMoney(pos.skins)}`,
-            view.hasPoker && `Poker ${formatMoney(pos.poker)}`
-          ].filter(Boolean)
-          return (
-            <Row
-              key={player.id}
-              label={player.name}
-              note={parts.join(' · ')}
-              value={formatMoney(pos.total)}
-              highlight={pos.total > 0}
-              accessibilityLabel={`${player.name}, ${spokenMoney(pos.total)}`}
-              last={i === players.length - 1}
-            />
-          )
-        })}
-      </Card>
+      {view.isComplete && <PotSection round={round} view={view} />}
 
       {view.isComplete && (
         <>
           <Card style={styles.completeCard}>
             <Eyebrow>ROUND COMPLETE</Eyebrow>
-            <Heading size="md">The pot is settled.</Heading>
+            <Heading size="md">That’s a wrap.</Heading>
+            <Body muted style={styles.center}>Settle up between yourselves. THE POT only keeps score and never moves money.</Body>
           </Card>
           {view.settlementPayments.length > 0 && (view.hasPoker ? view.pokerRevealComplete : true) && (
             <>
@@ -137,6 +140,48 @@ export function RoundScoreboard({ round, view, showdownFooter }) {
         </>
       )}
     </View>
+  )
+}
+
+function PotSection({ round, view }) {
+  const players = round.players
+  const pokerHidden = view.hasPoker && !view.pokerRevealComplete
+  if (view.isComplete && pokerHidden) {
+    return (
+      <>
+        <SectionTitle title="Final Pot" />
+        <Card>
+          <Body muted>The final pot shows once the poker showdown is done.</Body>
+        </Card>
+      </>
+    )
+  }
+  return (
+    <>
+      <SectionTitle title={view.isComplete ? 'Final Pot' : 'Live Pot'} detail={view.isComplete ? 'Final balance' : pokerHidden ? 'Poker counts after the showdown' : 'Current position'} />
+      <Card>
+        {ranked(players, p => view.combinedPositions[p.id]?.total).map(({ player, rank, last }) => {
+          const pos = view.combinedPositions[player.id] || { wolf: 0, skins: 0, poker: 0, total: 0 }
+          const parts = [
+            view.hasWolf && `Wolf ${formatMoney(pos.wolf)}`,
+            view.hasSkins && `Skins ${formatMoney(pos.skins)}`,
+            view.hasPoker && (pokerHidden ? 'Poker at the end' : `Poker ${formatMoney(pos.poker)}`)
+          ].filter(Boolean)
+          return (
+            <Row
+              key={player.id}
+              rank={rank}
+              label={player.name}
+              note={parts.join(' · ')}
+              value={formatMoney(pos.total)}
+              highlight={pos.total > 0}
+              accessibilityLabel={`${player.name}, ${spokenMoney(pos.total)}`}
+              last={last}
+            />
+          )
+        })}
+      </Card>
+    </>
   )
 }
 
@@ -163,16 +208,21 @@ function PokerSection({ round, view, showdownFooter }) {
           const cards = view.pokerHands[player.id] || []
           const revealed = view.isPokerHandRevealed(index)
           const hand = view.bestHandFor(cards)
-          const value = `${revealed && hand ? hand.name : `${total.cards} cards`} · ${total.fines} fines`
+          const value = `${revealed && hand ? hand.name : plural(total.cards, 'card')} · ${plural(total.fines, 'fine')}`
           return (
             <View key={player.id} style={[styles.pokerRow, index === round.players.length - 1 && styles.pokerRowLast]}>
               <Row label={player.name} value={value} last />
               {cards.length > 0 ? (
-                <View style={styles.cardRow}>
-                  {cards.map((card, i) => (
-                    <PokerCard key={`${card}-${i}`} card={card} flipped={revealed} />
-                  ))}
-                </View>
+                revealed && hand ? (
+                  <HandCards cards={cards} hand={hand} />
+                ) : (
+                  <View style={styles.cardRow} accessible accessibilityLabel={`${cards.length} ${cards.length === 1 ? 'card' : 'cards'}, face down`}>
+                    {cards.slice(0, 5).map((card, i) => (
+                      <PokerCard key={`${card}-${i}`} card={card} flipped={false} />
+                    ))}
+                    {cards.length > 5 ? <Text style={styles.more}>+{cards.length - 5}</Text> : null}
+                  </View>
+                )
               ) : (
                 <Body muted style={styles.small}>No cards yet</Body>
               )}
@@ -186,12 +236,24 @@ function PokerSection({ round, view, showdownFooter }) {
           <Eyebrow>SHOWDOWN</Eyebrow>
           <Heading size="md">{spotlight.name}</Heading>
           <View style={styles.cardRow}>
-            {spotlightCards.map((card, i) => (
+            {splitHand(spotlightCards, spotlightHand).best.map((card, i) => (
               <PokerCard key={`${card}-${i}`} card={card} flipped={view.pokerSpotlightFlipped} delay={i * 0.12} size="lg" />
             ))}
           </View>
           {view.pokerSpotlightFlipped && spotlightHand ? (
             <Text style={styles.handName} accessibilityLiveRegion="polite">{spotlightHand.name}</Text>
+          ) : (
+            <Body muted>{plural(spotlightCards.length, 'card')} dealt · best five shown</Body>
+          )}
+          {view.pokerSpotlightFlipped && splitHand(spotlightCards, spotlightHand).rest.length > 0 ? (
+            <View style={styles.unused} accessible accessibilityLabel={`Not used: ${splitHand(spotlightCards, spotlightHand).rest.map(spokenCard).join(', ')}`}>
+              <Text style={styles.unusedLabel}>NOT USED</Text>
+              <View style={styles.cardRow}>
+                {splitHand(spotlightCards, spotlightHand).rest.map((card, i) => (
+                  <PokerCard key={`${card}-${i}`} card={card} size="sm" />
+                ))}
+              </View>
+            </View>
           ) : null}
           {showdownFooter}
         </Card>
@@ -229,6 +291,29 @@ function PokerSection({ round, view, showdownFooter }) {
   )
 }
 
+const plural = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`
+
+// The best five face up, with any other cards shown small and dimmed.
+function HandCards({ cards, hand }) {
+  const { best, rest } = splitHand(cards, hand)
+  return (
+    <View style={styles.handRow}>
+      <View style={styles.cardRow} accessible accessibilityLabel={`${hand.name}: ${best.map(spokenCard).join(', ')}`}>
+        {best.map((card, i) => (
+          <PokerCard key={`${card}-${i}`} card={card} />
+        ))}
+      </View>
+      {rest.length > 0 ? (
+        <View style={[styles.cardRow, styles.restRow]} accessible accessibilityLabel={`${rest.length} more not used`}>
+          {rest.map((card, i) => (
+            <PokerCard key={`${card}-${i}`} card={card} size="sm" />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   wolfBanner: { flexDirection: 'row', gap: space.sm },
   wolfSlot: {
@@ -246,7 +331,16 @@ const styles = StyleSheet.create({
   onGold: { color: colors.charcoal },
   pokerRow: { borderBottomWidth: 1, borderBottomColor: colors.divider, paddingBottom: space.sm },
   pokerRowLast: { borderBottomWidth: 0 },
-  cardRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  cardRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+  handRow: { gap: 6 },
+  restRow: { opacity: 0.45 },
+  more: { color: colors.creamMuted, fontFamily: fonts.bodyBold, fontSize: 15, marginLeft: 4 },
+  unused: { alignItems: 'center', gap: 6, opacity: 0.55 },
+  unusedLabel: { color: colors.creamMuted, fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 2 },
+  match: { gap: 4, paddingVertical: 6 },
+  matchTeams: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 16 },
+  matchStatus: { color: colors.gold, fontFamily: fonts.heading, fontSize: 20 },
+  center: { textAlign: 'center' },
   small: { fontSize: 13 },
   showdown: { alignItems: 'center', gap: space.md, paddingVertical: space.lg },
   handName: { color: colors.gold, fontFamily: fonts.heading, fontSize: 22 },

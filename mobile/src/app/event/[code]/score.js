@@ -1,23 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { StyleSheet, Text, View } from 'react-native'
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { useKeepAwake } from 'expo-keep-awake'
-import { Body, Button, Card, ErrorText, Eyebrow, Heading, Pill, Screen, SectionTitle } from '../../../components/ui'
+import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle, useToast } from '../../../components/ui'
 import { Segmented, Stepper } from '../../../components/controls'
 import { RoundScoreboard } from '../../../components/RoundScoreboard'
 import { fetchSideRound, holePar, saveEventHole, savedEventScores, useLiveEvent } from '../../../data/events'
 import { buildRoundView } from '../../../lib/roundView'
 import { OfflineBanner, useOnline, useRetryWhenOnline } from '../../../lib/network'
 import { haptic } from '../../../lib/haptics'
-import { colors, fonts, space } from '../../../lib/theme'
+import { colors, fonts, minTouch, space } from '../../../lib/theme'
 import { getScheduledWolf, makePokerSelections } from '../../../../../shared/scoring.js'
 import { togglePokerFlag } from '../../../../../shared/hole.js'
 
 const POKER_FLAGS = [
-  { key: 'onePutt', label: '1-putt' },
-  { key: 'chipIn', label: 'Chip-in' },
-  { key: 'threePutt', label: '3-putt' },
-  { key: 'fourPutt', label: '4-putt' }
+  { key: 'onePutt', label: '1-putt', detail: '+1 card' },
+  { key: 'chipIn', label: 'Chip-in', detail: '+2 cards' },
+  { key: 'threePutt', label: '3-putt', detail: '1 fine' },
+  { key: 'fourPutt', label: '4-putt', detail: '2 fines' }
 ]
 
 export default function EventScoring() {
@@ -35,6 +36,9 @@ export default function EventScoring() {
   const [poker, setPoker] = useState({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [showPot, setShowPot] = useState(false)
+  const scrollRef = useRef(null)
+  const [toast, showToast] = useToast()
   const online = useOnline()
   const retry = useRetryWhenOnline(online)
 
@@ -60,6 +64,7 @@ export default function EventScoring() {
     setPar(holePar(event, hole))
     setScores(savedEventScores(event, myGroup, hole))
     setPartnerId('')
+    scrollRef.current?.scrollTo({ y: 0, animated: false })
     if (side?.round) {
       setWolfId(getScheduledWolf(side.round, hole - 1, side.results.wolf)?.id || '')
       setPoker(makePokerSelections(side.round.players))
@@ -109,7 +114,11 @@ export default function EventScoring() {
       else haptic.confirm()
       await Promise.all([reload(), loadSide()])
       if (outcome.finished) router.replace(`/event/${event.event_code}`)
-      else setHole(outcome.nextHole)
+      else {
+        showToast(hole < progress ? `Hole ${hole} updated` : `Hole ${hole} saved`)
+        setHole(outcome.nextHole)
+        scrollRef.current?.scrollTo({ y: 0, animated: true })
+      }
     } catch (err) {
       haptic.error()
       setError(err.message || 'Could not save the hole.')
@@ -120,6 +129,8 @@ export default function EventScoring() {
 
   return (
     <Screen
+      ref={scrollRef}
+      toast={toast}
       footer={
         <View style={{ gap: space.sm }}>
           <ErrorText>{error}</ErrorText>
@@ -130,12 +141,12 @@ export default function EventScoring() {
       <OfflineBanner online={online} waiting={retry.waiting} />
       <Eyebrow>{event.name.toUpperCase()} · GROUP {myGroup.group_number}</Eyebrow>
       <View style={styles.holeNav}>
-        <Button title="‹" variant="secondary" style={styles.navButton} disabled={hole <= 1} onPress={() => setHole(h => Math.max(1, h - 1))} accessibilityHint="Previous hole" />
+        <NavButton previous disabled={hole <= 1} onPress={() => setHole(h => Math.max(1, h - 1))} />
         <View style={{ alignItems: 'center', flex: 1 }}>
           <Heading accessibilityLiveRegion="polite">Hole {hole}</Heading>
           {hole < progress && <Body muted style={{ fontSize: 13 }}>Editing a saved hole</Body>}
         </View>
-        <Button title="›" variant="secondary" style={styles.navButton} disabled={hole >= progress} onPress={() => setHole(h => Math.min(progress, h + 1))} accessibilityHint="Next hole" />
+        <NavButton disabled={hole >= progress} onPress={() => setHole(h => Math.min(progress, h + 1))} />
       </View>
 
       <Card>
@@ -184,11 +195,24 @@ export default function EventScoring() {
                 <View key={player.id} style={{ gap: space.sm, paddingVertical: space.sm }}>
                   <Text style={styles.playerName}>{player.display_name}</Text>
                   <View style={styles.flags}>
-                    {POKER_FLAGS.map(flag => (
-                      <Pill key={flag.key} selected={poker[rp.id]?.[flag.key]} accessibilityLabel={`${player.display_name} ${flag.label}`} onPress={() => setPoker(cur => ({ ...cur, [rp.id]: togglePokerFlag(cur[rp.id], flag.key) }))}>
-                        {flag.label}
-                      </Pill>
-                    ))}
+                    {POKER_FLAGS.map(flag => {
+                      const selected = Boolean(poker[rp.id]?.[flag.key])
+                      return (
+                        <Pressable
+                          key={flag.key}
+                          onPress={() => {
+                            haptic.tap()
+                            setPoker(cur => ({ ...cur, [rp.id]: togglePokerFlag(cur[rp.id], flag.key) }))
+                          }}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selected }}
+                          accessibilityLabel={`${player.display_name} ${flag.label}, ${flag.detail}`}
+                          style={({ pressed }) => [styles.flag, selected && styles.flagOn, pressed && { opacity: 0.8 }]}
+                        >
+                          <Text style={[styles.flagText, selected && styles.flagTextOn]} numberOfLines={1} adjustsFontSizeToFit>{flag.label}</Text>
+                        </Pressable>
+                      )
+                    })}
                   </View>
                 </View>
               )
@@ -198,10 +222,21 @@ export default function EventScoring() {
       )}
 
       {sideView && (
-        <>
-          <SectionTitle title="Your group’s pot" detail="Not part of the event table" />
-          <RoundScoreboard round={sideRound} view={sideView} />
-        </>
+        <Button title="See Your Group’s Pot" variant="secondary" onPress={() => setShowPot(true)} accessibilityHint="Opens your group's side-game standings" />
+      )}
+      {sideView && (
+        <Modal visible={showPot} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowPot(false)}>
+          <SafeAreaView style={styles.sheet} edges={['top', 'bottom', 'left', 'right']}>
+            <View style={styles.sheetHeader}>
+              <Heading size="md">Your group’s pot</Heading>
+              <Button title="Done" variant="ghost" onPress={() => setShowPot(false)} style={styles.sheetDone} />
+            </View>
+            <ScrollView contentContainerStyle={styles.sheetBody}>
+              <Body muted>Side games only. Not part of the event leaderboard.</Body>
+              <RoundScoreboard round={sideRound} view={sideView} />
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
       )}
 
       <Button title="Event Leaderboard" variant="ghost" onPress={() => router.replace(`/event/${event.event_code}`)} />
@@ -209,11 +244,36 @@ export default function EventScoring() {
   )
 }
 
+function NavButton({ previous, disabled, onPress }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={previous ? 'Previous hole' : 'Next hole'}
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      hitSlop={6}
+      style={({ pressed }) => [styles.navButton, disabled && { opacity: 0.3 }, pressed && { opacity: 0.75 }]}
+    >
+      <Text style={styles.navText}>{previous ? '‹' : '›'}</Text>
+    </Pressable>
+  )
+}
+
 const styles = StyleSheet.create({
   holeNav: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  navButton: { width: 56, paddingHorizontal: 0 },
+  navButton: { width: minTouch + 4, height: minTouch + 4, borderRadius: (minTouch + 4) / 2, borderWidth: 2, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
+  navText: { color: colors.gold, fontFamily: fonts.body, fontSize: 34, lineHeight: 38, marginTop: -4 },
+  flag: { flex: 1, minHeight: minTouch, borderRadius: 12, borderWidth: 1, borderColor: colors.goldBorder, backgroundColor: colors.forestDeep, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  flagOn: { backgroundColor: colors.gold, borderColor: colors.gold },
+  flagText: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 14 },
+  flagTextOn: { color: colors.forest },
+  sheet: { flex: 1, backgroundColor: colors.forest },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.md, gap: space.sm },
+  sheetDone: { minHeight: 44, paddingHorizontal: space.sm },
+  sheetBody: { padding: space.lg, paddingBottom: 64, gap: space.sm },
   scoreRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: colors.divider, gap: space.sm },
   last: { borderBottomWidth: 0 },
   playerName: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 18, flex: 1 },
-  flags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }
+  flags: { flexDirection: 'row', gap: 6 }
 })

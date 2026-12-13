@@ -45,7 +45,7 @@ test('poker deals from the seeded deck continuing after cards already dealt', ()
 
 test('helpers', () => {
   assert.equal(currentWolfStake([{ result: 'win' }, { result: 'tie' }, { result: 'tie' }]), 3)
-  assert.deepEqual(togglePokerFlag({ threePutt: true }, 'fourPutt'), { threePutt: false, fourPutt: true })
+  assert.deepEqual(togglePokerFlag({ threePutt: true }, 'fourPutt'), { threePutt: false, fourPutt: true, onePutt: false, chipIn: false })
   assert.deepEqual(readRoundHole([{ hole: 5, player_id: 'p1', score: 4, par: 3 }], 5), { scores: { p1: '4' }, par: 3 })
 })
 
@@ -79,4 +79,37 @@ test('re-saving a hole ignores rows already saved for it', () => {
   const out = buildHoleWrite({ round: r, hole: 2, holePar: 4, holeScores: { p1: '3' }, wolfPlayerId: 'p1', prior })
   assert.equal(out.wolfRow.stake, 2)
   assert.equal(out.skinsRow.skins_won, 2)
+})
+
+test('putt choices exclude each other and a chip-in clears putts', () => {
+  let s = togglePokerFlag(undefined, 'onePutt')
+  s = togglePokerFlag(s, 'threePutt')
+  assert.equal(s.onePutt, false)
+  assert.equal(s.threePutt, true)
+  s = togglePokerFlag(s, 'chipIn')
+  assert.equal(s.threePutt, false)
+  assert.equal(s.chipIn, true)
+  s = togglePokerFlag(s, 'chipIn')
+  assert.equal(s.chipIn, false)
+})
+
+test('editing an earlier hole rebuilds later carryovers', async () => {
+  const { replayFromHole, savedHoleInputs } = await import('./hole.js')
+  const r = round([{ game_type: 'skins', settings: { carryovers: true } }])
+  const seq = Array.from({ length: 18 }, (_, i) => i + 1)
+  const results = { scores: [], skins: [], wolf: [], poker: [], matchplay: [] }
+  // Hole 1 tied, hole 2 won by p1 (worth 2 skins with the carryover).
+  const play = (hole, scores) => {
+    Object.entries(scores).forEach(([player_id, score]) => results.scores.push({ player_id, hole, score, par: 4 }))
+    const w = buildHoleWrite({ round: r, hole, holePar: 4, holeScores: scores, prior: results })
+    results.skins.push(w.skinsRow)
+  }
+  play(1, { p1: '4', p2: '4', p3: '5', p4: '5' })
+  play(2, { p1: '3', p2: '4', p3: '4', p4: '4' })
+  assert.equal(results.skins[1].skins_won, 2)
+  // Edit hole 1 so p2 wins it outright: hole 2 is then worth just 1.
+  const inputs = { ...savedHoleInputs(r, results, 1), holeScores: { p1: '4', p2: '3', p3: '5', p4: '5' } }
+  const out = replayFromHole({ round: r, results, sequence: seq, editIndex: 0, playedCount: 2, inputs })
+  assert.equal(out.writes[0].write.skinsRow.winner_player_id, 'p2')
+  assert.equal(out.writes[1].write.skinsRow.skins_won, 1)
 })

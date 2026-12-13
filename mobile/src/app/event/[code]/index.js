@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Share, StyleSheet, Text, View } from 'react-native'
 import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle } from '../../../components/ui'
@@ -101,6 +101,11 @@ function EnterGroup({ eventCode, onEntered }) {
   const [poker, setPoker] = useState({ fineValue: 1, buyIn: 10 })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showMissing, setShowMissing] = useState(false)
+
+  useEffect(() => {
+    setError('')
+  }, [names, playerCount, games, skins.mode])
 
   async function submit() {
     const entry = { players: names.slice(0, playerCount).map((name, i) => ({ name, profileId: profileIds[i] })), games, wolf, skins, poker }
@@ -108,6 +113,7 @@ function EnterGroup({ eventCode, onEntered }) {
     if (problem) {
       haptic.error()
       setError(problem)
+      setShowMissing(names.slice(0, playerCount).some(n => !n.trim()))
       return
     }
     setError('')
@@ -128,7 +134,7 @@ function EnterGroup({ eventCode, onEntered }) {
     <>
       <SectionTitle title="Enter your group" />
       <Body muted>Add the golfers you’re scoring.</Body>
-      <PlayerPicker playerCount={playerCount} setPlayerCount={setPlayerCount} names={names} setNames={setNames} profileIds={profileIds} setProfileIds={setProfileIds} label="GOLFER" />
+      <PlayerPicker playerCount={playerCount} setPlayerCount={setPlayerCount} names={names} setNames={setNames} profileIds={profileIds} setProfileIds={setProfileIds} label="GOLFER" showMissing={showMissing} />
 
       <SectionTitle title="Your group’s games" detail="Optional" />
       <Body muted style={{ fontSize: 14 }}>These only affect your fourball’s pot, not the event leaderboard.</Body>
@@ -152,7 +158,11 @@ function EnterGroup({ eventCode, onEntered }) {
                 label="Teams"
                 value={skins.pairing}
                 onChange={pairing => setSkins({ ...skins, pairing })}
-                options={[{ value: '12v34', label: '1+2 v 3+4' }, { value: '13v24', label: '1+3 v 2+4' }, { value: '14v23', label: '1+4 v 2+3' }]}
+                vertical
+                options={[[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]].map(([a, b, c, d], i) => {
+                  const n = j => names[j]?.trim() || `Golfer ${j + 1}`
+                  return { value: ['12v34', '13v24', '14v23'][i], label: `${n(a)} & ${n(b)}  v  ${n(c)} & ${n(d)}`, a11y: `${n(a)} and ${n(b)} versus ${n(c)} and ${n(d)}` }
+                })}
               />
             )}
             <Stepper label="Per skin" value={skins.dollarsPerSkin} min={0} max={50} onChange={v => setSkins({ ...skins, dollarsPerSkin: v })} format={formatDollars} />

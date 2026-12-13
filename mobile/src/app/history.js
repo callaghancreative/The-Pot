@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Pressable } from 'react-native'
 import { router } from 'expo-router'
 import { Body, Button, Card, ErrorText, Eyebrow, Heading, Row, Screen } from '../components/ui'
 import { Stepper } from '../components/controls'
@@ -46,15 +47,23 @@ export default function History() {
           const place = `${row.is_tie ? 'T' : ''}${ordinal(row.final_position)}`
           const roundCode = (Array.isArray(row.rounds) ? row.rounds[0] : row.rounds)?.round_code
           return (
-            <Row
+            <Pressable
               key={row.round_id}
+              disabled={!roundCode}
+              onPress={() => router.push(`/round/${roundCode}`)}
+              accessibilityRole="button"
+              accessibilityHint="Opens this round's results"
+              style={({ pressed }) => pressed && { opacity: 0.7 }}
+            >
+            <Row
               label={`${place} · ${formatMoney(row.pot_total)}`}
               note={`${dateFormat.format(new Date(row.completed_at))} · ${row.player_count} players${roundCode ? ` · ${roundCode}` : ''}`}
-              value={`${formatPoints(Number(row.season_points))} pts`}
+              value={`${formatPoints(Number(row.season_points))} pts${roundCode ? '  ›' : ''}`}
               highlight={Number(row.final_position) === 1}
               accessibilityLabel={`${place} place, ${spokenMoney(row.pot_total)}, ${row.season_points} points, ${dateFormat.format(new Date(row.completed_at))}`}
               last={i === rows.length - 1}
             />
+            </Pressable>
           )
         })}
       </Card>
