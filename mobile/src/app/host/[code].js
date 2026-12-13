@@ -233,7 +233,7 @@ export default function HostRound() {
   const others = round.players.filter(p => p.id !== wolfId)
   const isLastSpotlight = view.pokerSpotlightIndex >= round.players.length - 1 && view.pokerSpotlightFlipped
   const showBanner = created === '1' && view.holesScored === 0 && !bannerClosed
-  const saveTitle = editing ? `Save Changes to Hole ${hole}` : holeIndex === 17 ? 'Lock Hole & Settle the Pot' : `Lock Hole ${hole}`
+  const saveTitle = editing ? `Save Hole ${hole}` : holeIndex === 17 ? 'Lock & Settle' : `Lock Hole ${hole}`
 
   const holeNav = (
     <View style={styles.holeNav}>
@@ -262,13 +262,23 @@ export default function HostRound() {
         onHole ? (
           <View style={{ gap: space.sm }}>
             <ErrorText>{error}</ErrorText>
-            <Button
-              title={saveTitle}
-              onPress={lockHole}
-              loading={saving}
-              feedback="none"
-              accessibilityHint={editing ? 'Saves the changes and re-scores the holes after it' : 'Saves these scores and moves to the next hole'}
-            />
+            <View style={styles.footerRow}>
+              <Button
+                title="Standings"
+                variant="secondary"
+                onPress={() => setShowStandings(true)}
+                style={styles.footerStandings}
+                accessibilityHint="Opens the live pot and every game's standings"
+              />
+              <Button
+                title={saveTitle}
+                onPress={lockHole}
+                loading={saving}
+                feedback="none"
+                style={styles.footerLock}
+                accessibilityHint={editing ? 'Saves the changes and re-scores the holes after it' : 'Saves these scores and moves to the next hole'}
+              />
+            </View>
             {editing ? <Button title="Back to Current Hole" variant="ghost" onPress={() => goToHole(playedCount)} style={styles.footerGhost} /> : null}
           </View>
         ) : null
@@ -387,14 +397,6 @@ export default function HostRound() {
             </>
           )}
 
-          {!editing && (
-            <Button
-              title="See Standings"
-              variant="secondary"
-              onPress={() => setShowStandings(true)}
-              accessibilityHint="Opens the live pot and every game's standings"
-            />
-          )}
         </>
       )}
 
@@ -525,6 +527,9 @@ const styles = StyleSheet.create({
   flagOn: { backgroundColor: colors.gold, borderColor: colors.gold },
   flagText: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 14 },
   flagTextOn: { color: colors.forest },
+  footerRow: { flexDirection: 'row', gap: space.sm },
+  footerStandings: { flex: 1, paddingHorizontal: space.sm },
+  footerLock: { flex: 2, paddingHorizontal: space.sm },
   footerGhost: { minHeight: 44, paddingVertical: 6 },
   sheet: { flex: 1, backgroundColor: colors.forest },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.md, gap: space.sm },

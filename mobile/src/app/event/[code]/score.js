@@ -134,7 +134,12 @@ export default function EventScoring() {
       footer={
         <View style={{ gap: space.sm }}>
           <ErrorText>{error}</ErrorText>
-          <Button title={hole === 18 ? 'Save Hole 18 & Finish' : `Save Hole ${hole}`} onPress={save} loading={saving} feedback="none" />
+          <View style={styles.footerRow}>
+            {sideView ? (
+              <Button title="Group Pot" variant="secondary" onPress={() => setShowPot(true)} style={styles.footerSide} accessibilityHint="Opens your group's side-game standings" />
+            ) : null}
+            <Button title={hole === 18 ? 'Save & Finish' : `Save Hole ${hole}`} onPress={save} loading={saving} feedback="none" style={styles.footerMain} />
+          </View>
         </View>
       }
     >
@@ -222,9 +227,6 @@ export default function EventScoring() {
       )}
 
       {sideView && (
-        <Button title="See Your Group’s Pot" variant="secondary" onPress={() => setShowPot(true)} accessibilityHint="Opens your group's side-game standings" />
-      )}
-      {sideView && (
         <Modal visible={showPot} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowPot(false)}>
           <SafeAreaView style={styles.sheet} edges={['top', 'bottom', 'left', 'right']}>
             <View style={styles.sheetHeader}>
@@ -262,6 +264,9 @@ function NavButton({ previous, disabled, onPress }) {
 
 const styles = StyleSheet.create({
   holeNav: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  footerRow: { flexDirection: 'row', gap: space.sm },
+  footerSide: { flex: 1, paddingHorizontal: space.sm },
+  footerMain: { flex: 2, paddingHorizontal: space.sm },
   navButton: { width: minTouch + 4, height: minTouch + 4, borderRadius: (minTouch + 4) / 2, borderWidth: 2, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
   navText: { color: colors.gold, fontFamily: fonts.body, fontSize: 34, lineHeight: 38, marginTop: -4 },
   flag: { flex: 1, minHeight: minTouch, borderRadius: 12, borderWidth: 1, borderColor: colors.goldBorder, backgroundColor: colors.forestDeep, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
