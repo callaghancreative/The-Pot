@@ -10,7 +10,7 @@ import { fetchSideRound, holePar, saveEventHole, savedEventScores, useLiveEvent 
 import { buildRoundView } from '../../../lib/roundView'
 import { OfflineBanner, useOnline, useRetryWhenOnline } from '../../../lib/network'
 import { haptic } from '../../../lib/haptics'
-import { colors, fonts, minTouch, space } from '../../../lib/theme'
+import { colors, fonts, minTouch, radius, space } from '../../../lib/theme'
 import { getScheduledWolf, makePokerSelections } from '../../../../../shared/scoring.js'
 import { togglePokerFlag } from '../../../../../shared/hole.js'
 
@@ -267,9 +267,9 @@ const styles = StyleSheet.create({
   footerRow: { flexDirection: 'row', gap: space.sm },
   footerSide: { flex: 1, paddingHorizontal: space.sm },
   footerMain: { flex: 2, paddingHorizontal: space.sm },
-  navButton: { width: minTouch + 4, height: minTouch + 4, borderRadius: (minTouch + 4) / 2, borderWidth: 2, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
+  navButton: { width: minTouch + 4, height: minTouch + 4, borderRadius: radius.md, borderWidth: 1, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
   navText: { color: colors.gold, fontFamily: fonts.body, fontSize: 34, lineHeight: 38, marginTop: -4 },
-  flag: { flex: 1, minHeight: minTouch, borderRadius: 12, borderWidth: 1, borderColor: colors.goldBorder, backgroundColor: colors.forestDeep, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  flag: { flex: 1, minHeight: minTouch, borderRadius: radius.md, borderWidth: 1, borderColor: colors.goldBorder, backgroundColor: colors.forestDeep, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   flagOn: { backgroundColor: colors.gold, borderColor: colors.gold },
   flagText: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 14 },
   flagTextOn: { color: colors.forest },

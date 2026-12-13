@@ -14,7 +14,7 @@ import { OfflineBanner, useOnline, useRetryWhenOnline } from '../../lib/network'
 import { ResultsCard, resultsText } from '../../components/ResultsCard'
 import { shareViewAsImage } from '../../lib/shareImage'
 import { haptic } from '../../lib/haptics'
-import { colors, fonts, minTouch, space } from '../../lib/theme'
+import { colors, fonts, minTouch, radius, space } from '../../lib/theme'
 import { buildHoleSequence, getScheduledWolf, getSkinsTeams, makePokerSelections } from '../../../../shared/scoring.js'
 import { readRoundHole, savedHoleInputs, togglePokerFlag } from '../../../../shared/hole.js'
 
@@ -473,8 +473,8 @@ const styles = StyleSheet.create({
   navButton: {
     width: minTouch + 4,
     height: minTouch + 4,
-    borderRadius: (minTouch + 4) / 2,
-    borderWidth: 2,
+    borderRadius: radius.md,
+    borderWidth: 1,
     borderColor: colors.gold,
     alignItems: 'center',
     justifyContent: 'center'
@@ -488,7 +488,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.forestCard,
     borderColor: colors.gold,
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: radius.lg,
     paddingVertical: space.sm,
     paddingLeft: space.md,
     paddingRight: space.xs
@@ -516,7 +516,7 @@ const styles = StyleSheet.create({
   flag: {
     flex: 1,
     minHeight: minTouch,
-    borderRadius: 12,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.goldBorder,
     backgroundColor: colors.forestDeep,

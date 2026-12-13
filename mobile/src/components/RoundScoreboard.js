@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { Body, Card, Eyebrow, Heading, Row, SectionTitle } from './ui'
 import { PokerCard, spokenCard } from './PokerCard'
-import { colors, fonts, space } from '../lib/theme'
+import { colors, fonts, radius, space } from '../lib/theme'
 import { formatDollars, formatMoney, formatSigned, spokenMoney } from '../lib/format'
 
 // Players sorted best first, with shared positions for ties (1, 2, 2, 4).
@@ -318,7 +318,7 @@ const styles = StyleSheet.create({
   wolfBanner: { flexDirection: 'row', gap: space.sm },
   wolfSlot: {
     flex: 1,
-    borderRadius: 18,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.goldBorder,
     padding: space.md,

@@ -5,7 +5,7 @@ import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen } from '../comp
 import { Segmented, Stepper } from '../components/controls'
 import { useProfile } from '../data/profile'
 import { aggregateSeasonRows, fetchSeasonRows, formatPoints, getGroupRoundRows } from '../data/season'
-import { colors, fonts, space } from '../lib/theme'
+import { colors, fonts, radius, space } from '../lib/theme'
 
 export default function Standings() {
   const { profile, golfGroups } = useProfile()
@@ -105,7 +105,7 @@ function Stat({ label, value }) {
 
 const styles = StyleSheet.create({
   summary: { flexDirection: 'row', gap: space.sm },
-  stat: { flex: 1, backgroundColor: colors.forestCard, borderColor: colors.goldBorder, borderWidth: 1, borderRadius: 18, padding: space.md, gap: 4 },
+  stat: { flex: 1, backgroundColor: colors.forestCard, borderColor: colors.goldBorder, borderWidth: 1, borderRadius: radius.lg, padding: space.md, gap: 4 },
   statLabel: { color: colors.creamMuted, fontFamily: fonts.bodyBold, fontSize: 12 },
   statValue: { color: colors.gold, fontFamily: fonts.heading, fontSize: 26 },
   header: { flexDirection: 'row', paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: colors.divider, paddingLeft: 32 },

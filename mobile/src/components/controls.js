@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { haptic } from '../lib/haptics'
-import { colors, fonts, minTouch, space } from '../lib/theme'
+import { colors, fonts, minTouch, radius, space } from '../lib/theme'
 
 // A row of mutually exclusive choices (radio group).
 export function Segmented({ options, value, onChange, label, vertical }) {
@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
     flexBasis: 0,
     minWidth: 64,
     minHeight: minTouch,
-    borderRadius: 14,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.goldBorder,
     backgroundColor: colors.forestDeep,
@@ -137,13 +137,13 @@ const styles = StyleSheet.create({
   stepButton: {
     width: minTouch,
     height: minTouch,
-    borderRadius: minTouch / 2,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.gold,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  stepButtonLarge: { width: 60, height: 60, borderRadius: 30 },
+  stepButtonLarge: { width: 60, height: 60, borderRadius: radius.md },
   stepSymbol: { color: colors.gold, fontFamily: fonts.heading, fontSize: 24, lineHeight: 28 },
   stepSymbolLarge: { fontSize: 32, lineHeight: 36 },
   stepperValue: { color: colors.cream, fontFamily: fonts.heading, fontSize: 22, minWidth: 56, textAlign: 'center' },
