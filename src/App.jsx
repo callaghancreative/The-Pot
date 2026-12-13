@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './App.css'
 // Latin subset only — the app ships English copy. The bare `400.css`
 // entrypoints pull cyrillic/greek/vietnamese/latin-ext too (~20 extra
@@ -244,6 +244,17 @@ function makePokerSelections(players) {
   })
 
   return selections
+}
+
+// A hole save that fails because the phone lost signal shows the browser's
+// raw fetch error ("Failed to fetch", or "Load failed" on iPhone). Say what
+// happened instead. Saving again is always safe: rows are upserted.
+function describeHoleSaveError(err) {
+  const message = err?.message || ''
+  if (/failed to fetch|load failed|networkerror|network request failed/i.test(message)) {
+    return 'No signal, so this hole didn’t save. Your scores are still here. Tap the button again once you have signal.'
+  }
+  return message || 'Could not save the hole.'
 }
 
 function calculatePokerSelection(selection = {}) {
@@ -1126,6 +1137,9 @@ function App() {
   const [joinedRound, setJoinedRound] = useState(null)
 
   const [loading, setLoading] = useState(false)
+  // Set the moment a hole save starts, before React re-renders the button as
+  // disabled, so a double tap can't start a second save of the same hole.
+  const holeSaveInFlight = useRef(false)
   const [shareStatus, setShareStatus] = useState('')
   const [recoveringHost, setRecoveringHost] = useState(true)
   const [createdRound, setCreatedRound] = useState(null)
@@ -3121,7 +3135,7 @@ function App() {
   }
 
   async function saveEventHole() {
-    if (!joinedEvent?.id || !joinedEventGroup?.id) return
+    if (!joinedEvent?.id || !joinedEventGroup?.id || holeSaveInFlight.current) return
 
     setError('')
     const players = joinedEventGroup.players || []
@@ -3138,6 +3152,7 @@ function App() {
       return
     }
 
+    holeSaveInFlight.current = true
     setEventScoreLoading(true)
 
     try {
@@ -3180,56 +3195,42 @@ function App() {
       if (eventSideRound) {
         const playerMap = makeEventRoundPlayerNameMap(joinedEventGroup, eventSideRound)
 
-        if (getEventSideGame('wolf')) {
-          await supabase
-            .from('wolf_results')
-            .delete()
-            .eq('round_id', eventSideRound.id)
-            .eq('hole', eventCurrentHole)
-
-          const wolfRow = getEventWolfOutcome(scoreRows, playerMap, Number(eventHolePar))
-
-          if (wolfRow) {
+        // Each side game is upserted on its unique key, so re-saving a hole
+        // (a retry after lost signal, a double tap, or an edit) replaces the
+        // hole's rows instead of hitting a duplicate error. A hole with no
+        // result for a game has any older row cleared.
+        const writeSideGame = async (table, rows, onConflict) => {
+          if (!rows.length) {
             const { error } = await supabase
-              .from('wolf_results')
-              .insert(wolfRow)
+              .from(table)
+              .delete()
+              .eq('round_id', eventSideRound.id)
+              .eq('hole', eventCurrentHole)
 
             if (error) throw error
+            return
           }
+
+          const { error } = await supabase
+            .from(table)
+            .upsert(rows, { onConflict })
+
+          if (error) throw error
+        }
+
+        if (getEventSideGame('wolf')) {
+          const wolfRow = getEventWolfOutcome(scoreRows, playerMap, Number(eventHolePar))
+          await writeSideGame('wolf_results', wolfRow ? [wolfRow] : [], 'round_id,hole')
         }
 
         if (getEventSideGame('skins')) {
-          await supabase
-            .from('skins_results')
-            .delete()
-            .eq('round_id', eventSideRound.id)
-            .eq('hole', eventCurrentHole)
-
           const skinsRow = getEventSkinsOutcome(scoreRows, playerMap)
-
-          if (skinsRow) {
-            const { error } = await supabase
-              .from('skins_results')
-              .insert(skinsRow)
-
-            if (error) throw error
-          }
+          await writeSideGame('skins_results', skinsRow ? [skinsRow] : [], 'round_id,hole')
         }
 
         if (getEventSideGame('poker')) {
-          await supabase
-            .from('poker_results')
-            .delete()
-            .eq('round_id', eventSideRound.id)
-            .eq('hole', eventCurrentHole)
-
           const pokerRows = getEventPokerRows(scoreRows, playerMap, Number(eventHolePar))
-
-          const { error } = await supabase
-            .from('poker_results')
-            .insert(pokerRows)
-
-          if (error) throw error
+          await writeSideGame('poker_results', pokerRows, 'round_id,player_id,hole')
         }
       }
 
@@ -3292,8 +3293,9 @@ function App() {
       }
     } catch (eventError) {
       console.error(eventError)
-      setError(eventError.message || 'Could not save the hole.')
+      setError(describeHoleSaveError(eventError))
     } finally {
+      holeSaveInFlight.current = false
       setEventScoreLoading(false)
     }
   }
@@ -3713,6 +3715,69 @@ function App() {
   const channel = supabase
     .channel(`live-round-${roundId}`)
 
+    // Re-saving a hole updates its result rows in place, so swap in the
+    // updated row (matched by id) as well as watching for new ones below.
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'wolf_results',
+        filter: `round_id=eq.${roundId}`
+      },
+      payload => {
+        setViewerWolfResults(current => [
+          ...current.filter(result => result.id !== payload.new.id),
+          payload.new
+        ].sort((a, b) => Number(a.hole) - Number(b.hole)))
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'skins_results',
+        filter: `round_id=eq.${roundId}`
+      },
+      payload => {
+        setViewerSkinsResults(current => [
+          ...current.filter(result => result.id !== payload.new.id),
+          payload.new
+        ].sort((a, b) => Number(a.hole) - Number(b.hole)))
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'poker_results',
+        filter: `round_id=eq.${roundId}`
+      },
+      payload => {
+        setViewerPokerResults(current => [
+          ...current.filter(result => result.id !== payload.new.id),
+          payload.new
+        ].sort((a, b) => Number(a.hole) - Number(b.hole)))
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'matchplay_results',
+        filter: `round_id=eq.${roundId}`
+      },
+      payload => {
+        setViewerMatchplayResults(current => [
+          ...current.filter(result => result.id !== payload.new.id),
+          payload.new
+        ].sort((a, b) => Number(a.hole) - Number(b.hole)))
+      }
+    )
+
     // Watch the round itself:
     // current hole, completed status, etc.
     .on(
@@ -4022,8 +4087,9 @@ function App() {
   }
 
   async function saveHole() {
-  if (!activeRound) return
+  if (!activeRound || holeSaveInFlight.current) return
 
+  holeSaveInFlight.current = true
   setError('')
   setLoading(true)
 
@@ -4220,20 +4286,15 @@ function App() {
             : multiplier
       }
 
-      const { error: wolfClearError } = await supabase
-        .from('wolf_results')
-        .delete()
-        .eq('round_id', activeRound.id)
-        .eq('hole', currentHole)
-
-      if (wolfClearError) throw wolfClearError
-
+      // Upsert on the table's one-row-per-hole key, so saving the same hole
+      // again (a retry after lost signal, a double tap, or two saves racing)
+      // replaces the row instead of hitting a duplicate error.
       const {
         data,
         error: wolfError
       } = await supabase
         .from('wolf_results')
-        .insert(wolfRow)
+        .upsert(wolfRow, { onConflict: 'round_id,hole' })
         .select()
         .single()
 
@@ -4277,20 +4338,12 @@ function App() {
         skins_won: skinsWon
       }
 
-      const { error: skinsClearError } = await supabase
-        .from('skins_results')
-        .delete()
-        .eq('round_id', activeRound.id)
-        .eq('hole', currentHole)
-
-      if (skinsClearError) throw skinsClearError
-
       const {
         data,
         error: skinsError
       } = await supabase
         .from('skins_results')
-        .insert(skinsRow)
+        .upsert(skinsRow, { onConflict: 'round_id,hole' })
         .select()
         .single()
 
@@ -4308,20 +4361,14 @@ function App() {
     let newPokerResults = []
 
     if (hasPoker) {
-      const { error: pokerClearError } = await supabase
-        .from('poker_results')
-        .delete()
-        .eq('round_id', activeRound.id)
-        .eq('hole', currentHole)
-
-      if (pokerClearError) throw pokerClearError
-
+      // The cards are dealt from a seeded shoe using only the other holes'
+      // card counts, so a retry deals this hole exactly the same cards.
       const {
         data,
         error: pokerError
       } = await supabase
         .from('poker_results')
-        .insert(pokerRows)
+        .upsert(pokerRows, { onConflict: 'round_id,player_id,hole' })
         .select()
 
       if (pokerError) throw pokerError
@@ -4526,10 +4573,9 @@ function App() {
   } catch (err) {
     console.error(err)
 
-    setError(
-      err.message || 'Could not save the hole.'
-    )
+    setError(describeHoleSaveError(err))
   } finally {
+    holeSaveInFlight.current = false
     setLoading(false)
   }
 }
