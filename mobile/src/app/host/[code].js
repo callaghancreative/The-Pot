@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { roundLink, shareLink } from '../../lib/shareLink'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useKeepAwake } from 'expo-keep-awake'
 import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle, useToast } from '../../components/ui'
@@ -135,7 +136,7 @@ export default function HostRound() {
   }
 
   const shareRound = () =>
-    Share.share({ message: `Follow our round live on THE POT. Code: ${round.round_code}\nhttps://the-pot-golf.netlify.app/?round=${round.round_code}` })
+    shareLink(roundLink(round.round_code), 'THE POT live leaderboard')
 
   const inputs = { holeScores: scores, holePar: par, wolfPlayerId: wolfId, partnerPlayerId: partnerId, pokerSelections: poker }
 

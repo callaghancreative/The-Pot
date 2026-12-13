@@ -16,6 +16,8 @@ import {
   deriveMatchplayHole,
   buildHoleSequence,
   calculateCombinedPositions,
+  calculateSkinsDollarPositions,
+  getSkinsTeams,
   buildSettlementPayments,
   nettPokerFlagsFromScore
 } from './scoring.js'
@@ -163,4 +165,31 @@ test('settlement nets everything into the fewest simple payments', () => {
 test('five of one rank (two decks) scores as Four of a Kind', () => {
   const hand = evaluateFiveCardHand(['AS', 'AS', 'AH', 'AD', 'AC'])
   assert.equal(hand.name, 'Four of a Kind')
+})
+
+test('a skin is paid by every other player: 4 players, $2 a skin', () => {
+  const players = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, name: id, player_order: i + 1 }))
+  const round = { players, games: [{ game_type: 'skins', settings: { mode: 'individual', dollarsPerSkin: 2, carryovers: true } }] }
+  // a wins 1 skin; then a tie; then b wins the carried 2 skins.
+  const results = [
+    { hole: 1, winner_player_id: 'a', skins_won: 1 },
+    { hole: 2, winner_player_id: null, skins_won: 0 },
+    { hole: 3, winner_player_id: 'b', skins_won: 2 }
+  ]
+  const pos = calculateSkinsDollarPositions(round, results)
+  // a: +3 players x $2, then pays b 2 skins x $2 => +6 - 4 = +2
+  assert.equal(pos.a, 2)
+  // b: pays a $2, collects 2 skins x $2 from 3 players => -2 + 12 = +10
+  assert.equal(pos.b, 10)
+  assert.equal(pos.c, -6)
+  assert.equal(pos.d, -6)
+  assert.equal(pos.a + pos.b + pos.c + pos.d, 0)
+})
+
+test('team skins: each player on the losing team pays one skin', () => {
+  const players = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, name: id, player_order: i + 1 }))
+  const round = { players, games: [{ game_type: 'skins', settings: { mode: 'team', pairing: '12v34', dollarsPerSkin: 5 } }] }
+  const teams = getSkinsTeams(round)
+  const pos = calculateSkinsDollarPositions(round, [{ hole: 1, winner_team: teams[0].id, skins_won: 1 }])
+  assert.deepEqual([pos.a, pos.b, pos.c, pos.d], [5, 5, -5, -5])
 })

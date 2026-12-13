@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Share, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { eventLink, shareLink } from '../../../lib/shareLink'
 import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle } from '../../../components/ui'
 import { Segmented, Stepper, Toggle } from '../../../components/controls'
 import { PlayerPicker } from '../../../components/PlayerPicker'
@@ -25,7 +26,7 @@ export default function EventLobby() {
     )
   }
 
-  const share = () => Share.share({ message: `Follow ${event.name} live on THE POT. Event code: ${event.event_code}\nhttps://the-pot-golf.netlify.app/?event=${event.event_code}` })
+  const share = () => shareLink(eventLink(event.event_code), `${event.name} live leaderboard`)
   const board = buildEventLeaderboard(event)
 
   return (

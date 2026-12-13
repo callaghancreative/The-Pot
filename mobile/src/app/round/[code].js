@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Share, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { roundLink, shareLink } from '../../lib/shareLink'
 import { Body, Button, ErrorText, Eyebrow, Heading, Pill, Screen, SectionTitle } from '../../components/ui'
 import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
@@ -85,7 +86,7 @@ export default function LiveRound() {
         title="Share Round"
         variant="secondary"
         onPress={() =>
-          Share.share({ message: `Follow our round live on THE POT. Code: ${round.round_code}\nhttps://the-pot-golf.netlify.app/?round=${round.round_code}` })
+          shareLink(roundLink(round.round_code), 'THE POT live leaderboard')
         }
       />
       <Button title="Leave Round" variant="ghost" onPress={() => router.replace('/')} />
