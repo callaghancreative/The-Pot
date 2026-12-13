@@ -4023,3 +4023,128 @@ button:disabled {
 .event-score-live-link {
   border-radius: 14px !important;
 }
+
+/* =========================================================
+   THE POT — SHARED DESIGN TOKENS (matches the iPhone app)
+   Keep this block LAST.
+   - Boxes, buttons and inputs: --radius-lg.
+   - Things inside a box (choices, chips, +/- buttons): --radius-md.
+   - Only cards and inputs are outlined. Buttons and choices sit
+     on a soft tint; anything selected is solid gold.
+   ========================================================= */
+:root {
+  --radius-lg: 20px;
+  --radius-md: 14px;
+  --gold-tint: rgba(245, 169, 0, 0.14);
+  --cream-tint: rgba(246, 240, 228, 0.08);
+}
+
+/* Cards and inputs */
+.success-card,
+.scoreboard-card,
+.poker-showdown,
+.poker-winner-card,
+.wolf-turn-banner,
+.account-card,
+.profile-summary-card,
+.golfer-guest-card,
+.group-builder-card,
+.season-screen-card,
+.saved-group-card,
+.saved-groups-section,
+.event-join-card,
+.event-group-card,
+.event-success-card,
+.event-hole-card,
+.event-leaderboard-card,
+.event-game-settings-card,
+.event-side-game-card,
+.event-stage-note,
+.event-game-standings-block,
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  border-radius: var(--radius-lg) !important;
+}
+
+/* Full-size buttons */
+.primary-button,
+.secondary-button,
+.create-button,
+.group-save-button,
+.group-use-button,
+.add-golfer-row .add-golfer-button,
+.event-score-live-link,
+button:not(.tertiary-button):not(.back-button):not(.refresh-link):not(.account-link-button):not(.choice-button):not(.quick-select-chip):not(.golfer-chip):not(.group-member-chip):not(.saved-group-chip):not(.event-game-toggle):not(.event-mini-choice):not(.event-poker-button):not(.event-par-button):not(.segment):not(.live-badge) {
+  border-radius: var(--radius-lg) !important;
+}
+
+/* Secondary and fallback buttons: tint, no outline */
+.secondary-button,
+button:not(.primary-button):not(.secondary-button):not(.create-button):not(.group-save-button):not(.group-use-button):not(.event-score-live-link):not(.tertiary-button):not(.back-button):not(.refresh-link):not(.account-link-button):not(.choice-button):not(.quick-select-chip):not(.golfer-chip):not(.group-member-chip):not(.saved-group-chip):not(.event-game-toggle):not(.event-mini-choice):not(.event-poker-button):not(.event-par-button):not(.segment):not(.live-badge):not(.icon-button) {
+  border-color: transparent !important;
+  background: var(--gold-tint) !important;
+  color: var(--gold);
+}
+
+/* Choices and chips inside a box */
+.choice-button,
+.segment,
+.quick-select-chip,
+.golfer-chip,
+.group-member-chip,
+.saved-group-chip,
+.event-game-toggle,
+.event-mini-choice,
+.event-poker-button,
+.event-par-button,
+.tournament-score-basis button,
+.event-score-basis button,
+.score-basis-selector button {
+  border-radius: var(--radius-md) !important;
+}
+
+.choice-button:not(.active),
+.segment:not(.active),
+.quick-select-chip:not(.active),
+.golfer-chip:not(.active):not(.selected),
+.group-member-chip:not(.active):not(.selected),
+.saved-group-chip:not(.selected),
+.event-game-toggle:not(.active),
+.event-mini-choice:not(.active),
+.event-poker-button:not(.active),
+.event-par-button:not(.active) {
+  border-color: transparent !important;
+  background: var(--cream-tint) !important;
+  color: var(--cream) !important;
+}
+
+/* +/- score steppers: gold tint square, not a bare glyph */
+.event-score-stepper button {
+  border-radius: var(--radius-md) !important;
+  background: var(--gold-tint) !important;
+}
+
+.event-score-stepper input {
+  border-radius: var(--radius-md) !important;
+}
+
+/* Small status badges */
+.live-badge,
+.player-pill,
+.joined-game,
+.golfer-status,
+.group-status,
+.standings-group-chip,
+.event-score-live-link {
+  border-radius: var(--radius-md) !important;
+}
+
+.live-badge {
+  border-color: transparent !important;
+  background: var(--gold-tint) !important;
+}
+
+.event-score-live-link {
+  border-radius: var(--radius-lg) !important;
+}
