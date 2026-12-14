@@ -4820,12 +4820,16 @@ function App() {
       )
     }
 
-    const { data: upsertedScores, error: scoresError } = await supabase
+    // Every write for this hole is started here and sent at once (one round
+    // trip on a weak signal, not one per game), then awaited together below.
+    const scoresRequest = supabase
       .from('round_hole_scores')
       .upsert(savedScoreRows, { onConflict: 'player_id,hole' })
       .select()
-
-    if (scoresError) throw scoresError
+    let wolfRequest = null
+    let skinsRequest = null
+    let pokerRequest = null
+    let matchplayRequest = null
 
     /*
       -------------------------
@@ -4887,18 +4891,11 @@ function App() {
       // Upsert on the table's one-row-per-hole key, so saving the same hole
       // again (a retry after lost signal, a double tap, or two saves racing)
       // replaces the row instead of hitting a duplicate error.
-      const {
-        data,
-        error: wolfError
-      } = await supabase
+      wolfRequest = supabase
         .from('wolf_results')
         .upsert(wolfRow, { onConflict: 'round_id,hole' })
         .select()
         .single()
-
-      if (wolfError) throw wolfError
-
-      newWolfResult = data
     }
 
     /*
@@ -4936,18 +4933,11 @@ function App() {
         skins_won: skinsWon
       }
 
-      const {
-        data,
-        error: skinsError
-      } = await supabase
+      skinsRequest = supabase
         .from('skins_results')
         .upsert(skinsRow, { onConflict: 'round_id,hole' })
         .select()
         .single()
-
-      if (skinsError) throw skinsError
-
-      newSkinsResult = data
     }
 
     /*
@@ -4961,17 +4951,10 @@ function App() {
     if (hasPoker) {
       // The cards are dealt from a seeded shoe using only the other holes'
       // card counts, so a retry deals this hole exactly the same cards.
-      const {
-        data,
-        error: pokerError
-      } = await supabase
+      pokerRequest = supabase
         .from('poker_results')
         .upsert(pokerRows, { onConflict: 'round_id,player_id,hole' })
         .select()
-
-      if (pokerError) throw pokerError
-
-      newPokerResults = data || []
     }
 
     /*
@@ -4999,7 +4982,7 @@ function App() {
           matchplayResults.length
         )
 
-        const { data: matchplayRow, error: matchplayError } = await supabase
+        matchplayRequest = supabase
           .from('matchplay_results')
           .upsert(
             {
@@ -5016,12 +4999,32 @@ function App() {
           )
           .select()
           .single()
-
-        if (matchplayError) throw matchplayError
-
-        newMatchplayResult = matchplayRow
       }
     }
+
+    // Moving the round on to the next hole goes in the same batch. (The last
+    // hole also records season points, which need the saved results first.)
+    const nextIndex =
+      activeRound.holeIndex + 1
+    const nextHole =
+      nextIndex < 18 ? activeRound.holeSequence[nextIndex] : null
+    const roundUpdateRequest = nextHole == null
+      ? null
+      : supabase
+          .from('rounds')
+          .update({ current_hole: nextHole })
+          .eq('id', activeRound.id)
+
+    const [scoresResult, wolfResult, skinsResult, pokerResult, matchplayResult, roundUpdateResult] =
+      await Promise.all([scoresRequest, wolfRequest, skinsRequest, pokerRequest, matchplayRequest, roundUpdateRequest])
+    for (const result of [scoresResult, wolfResult, skinsResult, pokerResult, matchplayResult, roundUpdateResult]) {
+      if (result?.error) throw result.error
+    }
+    const upsertedScores = scoresResult.data
+    if (wolfResult) newWolfResult = wolfResult.data
+    if (skinsResult) newSkinsResult = skinsResult.data
+    if (pokerResult) newPokerResults = pokerResult.data || []
+    if (matchplayResult) newMatchplayResult = matchplayResult.data
 
     /*
       Update local results
@@ -5068,9 +5071,6 @@ function App() {
       NEXT HOLE
     */
 
-    const nextIndex =
-      activeRound.holeIndex + 1
-
     if (nextIndex >= 18) {
       const finalWolfResults = newWolfResult
         ? [...priorWolfResults, newWolfResult]
@@ -5116,21 +5116,6 @@ function App() {
       requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
 
       return
-    }
-
-    const nextHole =
-      activeRound.holeSequence[nextIndex]
-
-    const { error: roundUpdateError } =
-      await supabase
-        .from('rounds')
-        .update({
-          current_hole: nextHole
-        })
-        .eq('id', activeRound.id)
-
-    if (roundUpdateError) {
-      throw roundUpdateError
     }
 
     const nextWolf = getScheduledWolf(
@@ -5257,46 +5242,64 @@ function App() {
 
       const edited = replay.writes[0]
 
-      const { data: upsertedScores, error: scoresError } = await supabase
+      // Every replayed hole's rows go out together: one request per table,
+      // all sent at once, instead of one per game per hole.
+      const scoresRequest = supabase
         .from('round_hole_scores')
         .upsert(edited.write.scoreRows, { onConflict: 'player_id,hole' })
         .select()
 
-      if (scoresError) throw scoresError
-
       const gameTypes = new Set(activeRound.games.map(game => game.game_type))
       const savedRows = { wolf: [], skins: [], poker: [], matchplay: [] }
+      const tableRequests = []
 
-      for (const { hole, write } of replay.writes) {
-        for (const [type, table, rows] of [
-          ['wolf', 'wolf_results', write.wolfRow],
-          ['skins', 'skins_results', write.skinsRow],
-          ['poker', 'poker_results', write.pokerRows],
-          ['matchplay', 'matchplay_results', write.matchplayRow]
-        ]) {
-          if (!gameTypes.has(type)) continue
-          const list = rows == null ? [] : Array.isArray(rows) ? rows : [rows]
+      for (const [type, table, pick] of [
+        ['wolf', 'wolf_results', write => write.wolfRow],
+        ['skins', 'skins_results', write => write.skinsRow],
+        ['poker', 'poker_results', write => write.pokerRows],
+        ['matchplay', 'matchplay_results', write => write.matchplayRow]
+      ]) {
+        if (!gameTypes.has(type)) continue
+        const list = []
+        const emptyHoles = []
+        for (const { hole, write } of replay.writes) {
+          const rows = pick(write)
+          const holeRows = rows == null ? [] : Array.isArray(rows) ? rows : [rows]
+          if (holeRows.length) list.push(...holeRows)
+          else emptyHoles.push(hole)
+        }
 
-          if (!list.length) {
-            // No result for this game on this hole any more (e.g. the match
-            // was closed out earlier), so clear any older row.
-            const { error: deleteError } = await supabase
+        if (emptyHoles.length) {
+          // No result for this game on these holes any more (e.g. the match
+          // was closed out earlier), so clear any older rows.
+          tableRequests.push(
+            supabase
               .from(table)
               .delete()
               .eq('round_id', activeRound.id)
-              .eq('hole', hole)
-            if (deleteError) throw deleteError
-            continue
-          }
+              .in('hole', emptyHoles)
+              .then(({ error: deleteError }) => {
+                if (deleteError) throw deleteError
+              })
+          )
+        }
 
-          const { data, error: upsertError } = await supabase
-            .from(table)
-            .upsert(list, { onConflict: HOLE_RESULT_KEYS[table] })
-            .select()
-          if (upsertError) throw upsertError
-          savedRows[type].push(...(data || list))
+        if (list.length) {
+          tableRequests.push(
+            supabase
+              .from(table)
+              .upsert(list, { onConflict: HOLE_RESULT_KEYS[table] })
+              .select()
+              .then(({ data, error: upsertError }) => {
+                if (upsertError) throw upsertError
+                savedRows[type].push(...(data || list))
+              })
+          )
         }
       }
+
+      const [{ data: upsertedScores, error: scoresError }] = await Promise.all([scoresRequest, ...tableRequests])
+      if (scoresError) throw scoresError
 
       if (activeRound.status === 'completed') {
         await recordSeasonResults(activeRound, replay.final.wolf, replay.final.skins, replay.final.poker)
