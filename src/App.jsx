@@ -8,7 +8,7 @@ import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-600.css'
 import '@fontsource/bricolage-grotesque/latin-700.css'
 import { supabase } from './lib/supabase'
-import { noteNavigation, swipeHandlers } from './lib/motion'
+import { noteNavigation, swipeHandlers, usePresence } from './lib/motion'
 import { haptic } from './lib/haptics'
 import { dealPokerCards } from './lib/pokerDeck'
 import {
@@ -1078,6 +1078,217 @@ function PokerShowdownStage({ player, cards, hand, flipped, footer }) {
   )
 }
 
+// The 3-Putt Poker showdown as its own full-screen moment (matches the iPhone
+// app's showdown screen). Players go in playing order: their best five are
+// dealt face down, the host taps to turn them one at a time, then moves on.
+// Viewers follow every step live. Closing returns to the results.
+function PokerShowdownOverlay({ open, round, pokerRows, isHost, busy, error, onAdvance, onClose }) {
+  const [mounted, closing] = usePresence(open, 220)
+  const [turned, setTurned] = useState(0)
+  const players = round?.players || []
+  const totalSteps = getPokerRevealTotalSteps(players.length)
+  const step = Math.min(Number(round?.poker_reveal_step) || 0, totalSteps)
+  const complete = step >= totalSteps
+  const spotlightIndex = Math.min(Math.floor(step / 2), Math.max(players.length - 1, 0))
+  const flippedOnServer = step % 2 === 1
+  const wasComplete = useRef(complete)
+
+  useEffect(() => setTurned(0), [spotlightIndex])
+  useEffect(() => {
+    if (complete && !wasComplete.current && open) haptic.win()
+    wasComplete.current = complete
+  }, [complete, open])
+  useEffect(() => {
+    if (!open) return undefined
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = event => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = previous
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open, onClose])
+
+  if (!mounted || !round) return null
+
+  const hands = calculatePokerHands(round, pokerRows)
+  const revealed = index => step >= index * 2 + 1
+  const ladder = players
+    .map((player, index) => ({ player, index, hand: getBestDisplayPokerHand(hands[player.id] || []) }))
+    .filter(entry => revealed(entry.index))
+    .sort((a, b) => {
+      if (a.hand?.category != null && b.hand?.category != null) return comparePokerHands(b.hand, a.hand)
+      if (a.hand && !b.hand) return -1
+      if (!a.hand && b.hand) return 1
+      return a.index - b.index
+    })
+
+  const ladderCard = title =>
+    ladder.length > 0 && (
+      <div className="n-sd-ladder">
+        <Eyebrow>{title}</Eyebrow>
+        {ladder.map((entry, rank) => (
+          <div key={entry.player.id} className={`n-sd-ladder-row ${rank === 0 ? 'is-lead' : ''}`}>
+            <span className="n-sd-ladder-rank">{rank === 0 ? '👑' : rank + 1}</span>
+            <strong>{entry.player.name}</strong>
+            <span className="n-sd-ladder-hand">{entry.hand?.name || 'No hand'}</span>
+          </div>
+        ))}
+      </div>
+    )
+
+  let body
+  if (complete) {
+    const settlement = calculatePokerSettlement(round, pokerRows)
+    const outcome = getPokerOutcome(round, pokerRows)
+    const winner = settlement?.outcome?.status === 'winner' ? settlement.outcome.winner : null
+    body = (
+      <>
+        {winner ? (
+          <div className="n-sd-stage n-sd-winner">
+            <div className="n-sd-burst" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <Eyebrow>🏆 POKER WINNER</Eyebrow>
+            <Heading size="xl">{winner.player.name}</Heading>
+            <p className="n-sd-hand">{winner.hand.name}</p>
+            <div className="n-sd-table">
+              {winner.hand.cards.map((card, index) => (
+                <div key={`${card}-${index}`} className="n-sd-deal" style={{ animationDelay: `${index * 70}ms` }}>
+                  <PokerFlipCard card={card} flipped />
+                </div>
+              ))}
+            </div>
+            <div className="n-sd-pay">
+              <Eyebrow>PAYMENT SUMMARY</Eyebrow>
+              {settlement.payments.map(payment => (
+                <div key={payment.player.id} className="n-sd-pay-row">
+                  <strong>{payment.player.name}</strong>
+                  <span>owes {money(payment.total)}</span>
+                </div>
+              ))}
+              <p className="n-sd-pay-total">Total to {winner.player.name}: {money(settlement.winnerReceives)}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="n-sd-stage">
+            <Heading>{outcome?.status === 'tie' ? 'It’s a tie' : 'No winner'}</Heading>
+            <Body muted>
+              {outcome?.status === 'tie'
+                ? `${outcome.winners.map(item => item.player.name).join(' and ')} share the best hand. Settle the pot between yourselves.`
+                : 'No cards were dealt this round, so nobody wins the poker pot.'}
+            </Body>
+          </div>
+        )}
+        {ladderCard('FINAL HANDS')}
+        <Button title="See Final Results" onClick={onClose} />
+      </>
+    )
+  } else {
+    const spotlight = players[spotlightIndex]
+    const cards = hands[spotlight.id] || []
+    const hand = getBestDisplayPokerHand(cards)
+    const { best, unused } = splitBestFive(cards, hand)
+    const isLast = spotlightIndex >= players.length - 1
+    const turnNext = () => {
+      if (!isHost || flippedOnServer || busy) return
+      haptic.tap()
+      const next = turned + 1
+      setTurned(next)
+      if (next >= best.length) onAdvance()
+    }
+    const turnAll = () => {
+      if (!isHost || flippedOnServer || busy) return
+      setTurned(best.length)
+      onAdvance()
+    }
+    body = (
+      <>
+        <div className="n-sd-dots" aria-label={`Player ${spotlightIndex + 1} of ${players.length}`}>
+          {players.map((player, index) => (
+            <span key={player.id} className={`${revealed(index) ? 'is-done' : ''} ${index === spotlightIndex ? 'is-current' : ''}`} />
+          ))}
+        </div>
+        <div className="n-sd-stage" key={spotlight.id}>
+          <Eyebrow>PLAYER {spotlightIndex + 1} OF {players.length}</Eyebrow>
+          <Heading size="xl">{spotlight.name}</Heading>
+          <Body muted>{cards.length ? `${cards.length} ${cards.length === 1 ? 'card' : 'cards'} dealt · best five count` : 'No cards this round'}</Body>
+          {best.length > 0 && (
+            <button
+              type="button"
+              className="n-sd-table"
+              onClick={turnNext}
+              disabled={!isHost || flippedOnServer}
+              aria-label={flippedOnServer ? `${spotlight.name}'s cards: ${best.map(formatPokerCard).join(' ')}` : isHost ? 'Turn the next card' : 'Cards face down'}
+            >
+              {best.map((card, index) => (
+                <div key={`${card}-${index}`} className="n-sd-deal" style={{ animationDelay: `${index * 70}ms` }}>
+                  <PokerFlipCard
+                    card={card}
+                    flipped={flippedOnServer || index < turned}
+                    delaySeconds={flippedOnServer && turned === 0 ? index * 0.14 : 0}
+                  />
+                </div>
+              ))}
+            </button>
+          )}
+          {flippedOnServer && hand ? (
+            <p className="n-sd-hand n-sd-pop" aria-live="polite">{hand.name}</p>
+          ) : (
+            <Body muted>{isHost ? (best.length ? 'Tap the cards to turn them one at a time' : '') : 'Waiting for the host to turn the cards…'}</Body>
+          )}
+          {flippedOnServer && unused.length > 0 && (
+            <div className="n-showdown-unused">
+              <span className="n-field-label">NOT USED</span>
+              <div className="n-pcards-row">
+                {unused.map((card, index) => (
+                  <PokerMiniCard key={index} card={card} small />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        {ladderCard('HANDS SO FAR')}
+        {error && <ErrorText>{error}</ErrorText>}
+        {isHost &&
+          (!flippedOnServer ? (
+            best.length ? (
+              <Button title="Turn All Cards" variant="secondary" loading={busy} loadingTitle="Turning…" onClick={turnAll} feedback="press" />
+            ) : (
+              <Button title="Next" loading={busy} onClick={onAdvance} feedback="press" />
+            )
+          ) : (
+            <Button
+              title={isLast ? 'Reveal the Winner 🏆' : `Next: ${players[spotlightIndex + 1].name}`}
+              loading={busy}
+              loadingTitle="Revealing…"
+              onClick={onAdvance}
+              feedback="press"
+            />
+          ))}
+      </>
+    )
+  }
+
+  return (
+    <div className={`n-sd ${closing ? 'is-leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Poker showdown">
+      <div className="n-sd-top">
+        <button type="button" className="n-sd-close" onClick={onClose} aria-label="Close the showdown">
+          ✕
+        </button>
+        <Eyebrow>3-PUTT POKER · SHOWDOWN</Eyebrow>
+        <span className="n-sd-close" aria-hidden="true" />
+      </div>
+      <div className="n-sd-body">{body}</div>
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Single-group scoring: derive the side-game outcomes from the gross scores
 // the scorer enters for each player on a hole, so they don't have to key the
@@ -1470,6 +1681,7 @@ function App() {
     const current = screenRef.current
     if (next === current) return
     screenRef.current = next
+    setShowdownOpen(false)
     noteNavigation((SCREEN_DEPTH[next] ?? 1) < (SCREEN_DEPTH[current] ?? 1) ? 'back' : 'forward')
     setScreenState(next)
   }, [])
@@ -1511,6 +1723,17 @@ function App() {
   const [editHoleIndex, setEditHoleIndex] = useState(null)
   const [codeBannerOpen, setCodeBannerOpen] = useState(false)
   const [standingsOpen, setStandingsOpen] = useState(false)
+  // The poker showdown, open full screen over the round (host or viewer).
+  const [showdownOpen, setShowdownOpen] = useState(false)
+  const closeShowdown = useCallback(() => setShowdownOpen(false), [])
+  // Viewers are taken into the showdown when the host turns the first cards,
+  // once, and never just for opening the page.
+  const viewerRevealStep = screen === 'live-viewer' ? Number(joinedRound?.poker_reveal_step) || 0 : null
+  const lastViewerRevealStep = useRef(null)
+  useEffect(() => {
+    if (lastViewerRevealStep.current === 0 && viewerRevealStep > 0) setShowdownOpen(true)
+    lastViewerRevealStep.current = viewerRevealStep
+  }, [viewerRevealStep])
   const [toast, showToast] = useToast()
   const [shareStatus, setShareStatus] = useState('')
   const [recoveringHost, setRecoveringHost] = useState(true)
@@ -6434,7 +6657,7 @@ function formatMoney(value) {
 
   // Standings, pot, poker and settle-up blocks for a round, shared by the
   // scorer's screen (standings sheet and finished round) and the live view.
-  function renderRoundBoard({ round, wolfRows, skinsRows, pokerRows, matchplayRows, finished, showdownFooter }) {
+  function renderRoundBoard({ round, wolfRows, skinsRows, pokerRows, matchplayRows, finished, showdownFooter, onOpenShowdown, showdownLabel }) {
     const hasWolf = round.games.some(game => game.game_type === 'wolf')
     const hasSkins = round.games.some(game => game.game_type === 'skins')
     const hasPoker = round.games.some(game => game.game_type === 'poker')
@@ -6585,6 +6808,17 @@ function formatMoney(value) {
       </>
     )
 
+    // Once the round is over the showdown is the next thing to do: a big card
+    // that opens it full screen.
+    const showdownCta = hasPoker && finished && !pokerRevealComplete && onOpenShowdown && (
+      <Card className="n-card--center n-sd-cta">
+        <Eyebrow>THE SHOWDOWN</Eyebrow>
+        <Heading as="h2" size="md">{pokerRevealStep > 0 ? 'The showdown is on' : 'Time to show your cards'}</Heading>
+        <Body muted>{round.players.length} players · best five cards take the pot</Body>
+        <Button title={showdownLabel || (pokerRevealStep > 0 ? 'Continue the Showdown' : 'Start the Showdown')} onClick={onOpenShowdown} feedback="press" />
+      </Card>
+    )
+
     const pokerBlock = hasPoker && (
       <>
         <div id="poker-reveal-section">
@@ -6618,7 +6852,7 @@ function formatMoney(value) {
           })}
         </Card>
 
-        {finished && !pokerRevealComplete && (() => {
+        {finished && !pokerRevealComplete && !onOpenShowdown && (() => {
           const spotlightPlayer = round.players[pokerSpotlightIndex]
           const spotlightCards = pokerHands[spotlightPlayer.id] || []
           const spotlightHand = getBestDisplayPokerHand(spotlightCards)
@@ -6689,7 +6923,7 @@ function formatMoney(value) {
     )
 
 
-    return { livePot, wolfStandings, skinsStandings, skinsHoleByHole, matchplayBlock, pokerBlock, settleUp }
+    return { livePot, wolfStandings, skinsStandings, skinsHoleByHole, matchplayBlock, pokerBlock, settleUp, showdownCta }
   }
 
   if (recoveringHost) {
@@ -7901,12 +8135,9 @@ function formatMoney(value) {
     pokerRows: viewerPokerResults,
     matchplayRows: viewerMatchplayResults,
     finished: isComplete,
-    // Read-only mirror of the host's showdown: the host paces it.
-    showdownFooter: ({ isLastPlayer, flipped }) => (
-      <Body muted>
-        {isLastPlayer && flipped ? 'Waiting for the host to announce the winner…' : 'Waiting for the host…'}
-      </Body>
-    )
+    // Viewers watch the host's showdown full screen; the host paces it.
+    onOpenShowdown: () => setShowdownOpen(true),
+    showdownLabel: (Number(joinedRound.poker_reveal_step) || 0) > 0 ? 'Watch the Showdown' : 'Open the Showdown'
   })
 
   return (
@@ -7943,6 +8174,7 @@ function formatMoney(value) {
         </div>
       )}
 
+      {viewerBoard.showdownCta}
       {viewerBoard.wolfStandings}
       {viewerBoard.skinsStandings}
       {viewerBoard.skinsHoleByHole}
@@ -7965,6 +8197,14 @@ function formatMoney(value) {
       <Button title={loading ? 'Refreshing…' : 'Refresh'} variant="ghost" onClick={refreshLiveViewer} disabled={loading} />
       <Button title="Leave Round" variant="ghost" onClick={leaveViewerRound} />
       <Body muted small className="n-center">Live view · Scores update automatically</Body>
+
+      <PokerShowdownOverlay
+        open={showdownOpen && isComplete}
+        round={joinedRound}
+        pokerRows={viewerPokerResults}
+        isHost={false}
+        onClose={closeShowdown}
+      />
     </Screen>
   )
 }
@@ -8051,18 +8291,9 @@ function formatMoney(value) {
     pokerRows: pokerResults,
     matchplayRows: matchplayResults,
     finished,
-    showdownFooter: ({ player, isLastPlayer, flipped, nextPlayer }) => (
-      <Button
-        title={!flipped ? `Flip ${player.name}'s Cards` : isLastPlayer ? 'Announce the Winner 🏆' : `Next: ${nextPlayer?.name}`}
-        loading={loading}
-        loadingTitle="Revealing…"
-        onClick={revealNextPokerHand}
-        feedback="press"
-        className="n-button--auto"
-      />
-    )
+    onOpenShowdown: () => setShowdownOpen(true)
   })
-  const { livePot, wolfStandings, skinsStandings, skinsHoleByHole, matchplayBlock, pokerBlock, settleUp } = board
+  const { livePot, wolfStandings, skinsStandings, skinsHoleByHole, matchplayBlock, pokerBlock, settleUp, showdownCta } = board
 
   const others = activeRound.players.filter(player => player.id !== wolfPlayerId)
 
@@ -8301,6 +8532,7 @@ function formatMoney(value) {
 
       {finished && (
         <div className="n-hole-slide n-hole-slide--forward">
+          {showdownCta}
           {wolfStandings}
           {skinsStandings}
           {skinsHoleByHole}
@@ -8343,6 +8575,17 @@ function formatMoney(value) {
         {matchplayBlock}
         {pokerBlock}
       </Sheet>
+
+      <PokerShowdownOverlay
+        open={showdownOpen && hasPoker && finished}
+        round={activeRound}
+        pokerRows={pokerResults}
+        isHost
+        busy={loading}
+        error={error}
+        onAdvance={revealNextPokerHand}
+        onClose={closeShowdown}
+      />
     </Screen>
   )
   }
