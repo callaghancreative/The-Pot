@@ -2,6 +2,8 @@
 // and controls.js), so both apps share one look: same tokens, same controls,
 // same layout. Styles live in src/ui.css.
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { haptic } from './lib/haptics'
+import { nav, usePresence, useRollingValue } from './lib/motion'
 
 export function Logo({ size = 'small' }) {
   return (
@@ -26,7 +28,7 @@ export function Screen({
   className = ''
 }) {
   return (
-    <main className={`app-shell n-screen ${footer ? 'n-screen--footer' : ''} ${className}`}>
+    <main key={nav.key} className={`app-shell n-screen n-enter--${nav.dir} ${footer ? 'n-screen--footer' : ''} ${className}`}>
       {back && onBack ? (
         <div className="n-backbar">
           <button type="button" className="n-back" onClick={onBack} aria-label={backLabel}>
@@ -39,17 +41,33 @@ export function Screen({
         {logo ? <Logo size={logo} /> : null}
         {children}
       </div>
-      {toast ? (
-        <div className="n-toast-wrap" role="status" aria-live="polite">
-          <div className="n-toast">{toast}</div>
-        </div>
-      ) : null}
+      <Toast text={toast} />
       {footer ? (
         <div className="n-footer">
           <div className="n-footer-inner">{footer}</div>
         </div>
       ) : null}
     </main>
+  )
+}
+
+// Slides down and fades in, fades up and out; a tap sends it away early.
+function Toast({ text }) {
+  const [dismissed, setDismissed] = useState(false)
+  const [last, setLast] = useState(text)
+  if (text && text !== last) {
+    setLast(text)
+    setDismissed(false)
+  }
+  const open = Boolean(text) && !dismissed
+  const [mounted, closing] = usePresence(open, 180)
+  if (!mounted) return null
+  return (
+    <div className="n-toast-wrap" role="status" aria-live="polite">
+      <button type="button" className={`n-toast ${closing ? 'is-leaving' : ''}`} onClick={() => setDismissed(true)}>
+        {text || last}
+      </button>
+    </div>
   )
 }
 
@@ -92,18 +110,26 @@ export function Button({
   loadingTitle,
   className = '',
   type = 'button',
+  feedback,
   ...rest
 }) {
+  // `feedback="press"` for actions that change something; navigation stays
+  // silent. The label cross-fades to the busy text while loading.
   return (
     <button
       type={type}
-      className={`n-button n-button--${variant} ${className}`}
-      onClick={onClick}
+      className={`n-button n-button--${variant} ${loading ? 'is-loading' : ''} ${className}`}
+      onClick={event => {
+        if (feedback && haptic[feedback]) haptic[feedback]()
+        onClick?.(event)
+      }}
       disabled={disabled || loading}
       aria-busy={loading ? 'true' : undefined}
       {...rest}
     >
-      {loading ? loadingTitle || 'Saving…' : title ?? children}
+      <span className="n-button-label" key={loading ? 'busy' : 'idle'}>
+        {loading ? loadingTitle || 'Saving…' : title ?? children}
+      </span>
     </button>
   )
 }
@@ -126,9 +152,12 @@ export function SectionTitle({ title, detail, as: Tag = 'h2' }) {
 }
 
 // One label/value line in a scoreboard.
+// A value that changes counts to its new number, and the row glows gold for a
+// moment so the eye catches what moved.
 export function Row({ label, note, value, highlight, rank, valueClassName = '', children }) {
+  const [shown, changed] = useRollingValue(value)
   return (
-    <div className="n-row">
+    <div className={`n-row ${changed ? 'has-changed' : ''}`} key={changed ? `c${changed}` : undefined}>
       {rank != null ? <span className="n-row-rank">{rank}</span> : null}
       <div className="n-row-label">
         <strong>{label}</strong>
@@ -136,7 +165,7 @@ export function Row({ label, note, value, highlight, rank, valueClassName = '', 
         {children}
       </div>
       {value != null ? (
-        <span className={`n-row-value ${highlight ? 'is-highlight' : ''} ${valueClassName}`}>{value}</span>
+        <span className={`n-row-value ${highlight ? 'is-highlight' : ''} ${valueClassName}`}>{shown}</span>
       ) : null}
     </div>
   )
@@ -189,7 +218,10 @@ export function Segmented({ options, value, onChange, label, vertical, className
             aria-label={option.a11y}
             disabled={option.disabled}
             className={`n-segment ${selected ? 'is-active' : ''}`}
-            onClick={() => onChange(option.value)}
+            onClick={() => {
+              if (!selected) haptic.tap()
+              onChange(option.value)
+            }}
           >
             {option.label}
           </button>
@@ -215,7 +247,12 @@ export function Stepper({
   const set = next => {
     const rounded = Math.round(next * 100) / 100
     const clamped = Math.min(max, Math.max(min, rounded))
-    if (clamped !== numeric) onChange(clamped)
+    if (clamped !== numeric) {
+      haptic.tap()
+      onChange(clamped)
+    } else {
+      haptic.limit()
+    }
   }
   return (
     <div className={`n-stepper-row ${large ? 'n-stepper-row--large' : ''}`}>
@@ -261,7 +298,11 @@ export function Toggle({ label, detail, value, onChange, disabled }) {
         checked={Boolean(value)}
         disabled={disabled}
         aria-checked={Boolean(value)}
-        onChange={event => onChange(event.target.checked)}
+        // A real iOS switch ticks by itself; elsewhere give the same tick.
+        onChange={event => {
+          haptic.tap()
+          onChange(event.target.checked)
+        }}
       />
     </label>
   )
@@ -274,7 +315,10 @@ export function Pill({ children, selected, onClick, className = '', ...rest }) {
       type="button"
       aria-pressed={Boolean(selected)}
       className={`n-pill n-pill--button ${selected ? 'is-active' : ''} ${className}`}
-      onClick={onClick}
+      onClick={event => {
+        haptic.tap()
+        onClick(event)
+      }}
       {...rest}
     >
       {children}
@@ -313,17 +357,37 @@ export function Sheet({ open, title, onClose, children }) {
     }
   }, [open, onClose])
 
-  if (!open) return null
+  const [mounted, closing] = usePresence(open, 200)
+  const drag = useRef(null)
+  const [dragY, setDragY] = useState(0)
+  if (!mounted) return null
+  // Drag the header down to close, like the iPhone sheet.
+  const dragHandlers = {
+    onTouchStart: event => {
+      drag.current = event.touches[0].clientY
+    },
+    onTouchMove: event => {
+      if (drag.current == null) return
+      setDragY(Math.max(0, event.touches[0].clientY - drag.current))
+    },
+    onTouchEnd: () => {
+      if (dragY > 90) onClose()
+      drag.current = null
+      setDragY(0)
+    }
+  }
   return (
-    <div className="n-sheet-backdrop" onClick={onClose}>
+    <div className={`n-sheet-backdrop ${closing ? 'is-leaving' : ''}`} onClick={onClose}>
       <div
-        className="n-sheet"
+        style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
+        className={`n-sheet ${closing ? 'is-leaving' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onClick={event => event.stopPropagation()}
       >
-        <div className="n-sheet-header">
+        <div className="n-sheet-header" {...dragHandlers}>
+          <span className="n-sheet-grabber" aria-hidden="true" />
           <h2>{title}</h2>
           <button type="button" className="n-sheet-done" onClick={onClose}>
             Done

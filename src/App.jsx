@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import './ui.css'
 // Latin subset only — the app ships English copy. The bare `400.css`
@@ -8,6 +8,8 @@ import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-600.css'
 import '@fontsource/bricolage-grotesque/latin-700.css'
 import { supabase } from './lib/supabase'
+import { noteNavigation, swipeHandlers } from './lib/motion'
+import { haptic } from './lib/haptics'
 import { dealPokerCards } from './lib/pokerDeck'
 import {
   Body,
@@ -1428,8 +1430,49 @@ const HOLE_RESULT_KEYS = {
   matchplay_results: 'round_id,hole'
 }
 
+// How deep each screen sits, so a screen change knows whether it is going
+// forward (slide in from the right) or back (from the left).
+const SCREEN_DEPTH = {
+  home: 0,
+  'profile-setup': 1,
+  profile: 1,
+  create: 1,
+  join: 1,
+  'create-event': 1,
+  'join-event': 1,
+  history: 2,
+  standings: 2,
+  golfers: 2,
+  lineups: 2,
+  crews: 2,
+  round: 2,
+  joined: 2,
+  'live-viewer': 2,
+  'event-created': 2,
+  'event-lobby': 2,
+  'event-scoring': 3,
+  'event-live': 3
+}
+
 function App() {
-  const [screen, setScreen] = useState('home')
+  const [screen, setScreenState] = useState('home')
+  const screenRef = useRef('home')
+  // Which way the hole card slides in: forward from the right, back from the left.
+  const holeSlideRef = useRef({})
+  const holeSlideDirection = (scope, index) => {
+    const last = holeSlideRef.current[scope]
+    if (!last || last.index !== index) {
+      holeSlideRef.current[scope] = { index, dir: last && index < last.index ? 'back' : 'forward' }
+    }
+    return holeSlideRef.current[scope].dir
+  }
+  const setScreen = useCallback(next => {
+    const current = screenRef.current
+    if (next === current) return
+    screenRef.current = next
+    noteNavigation((SCREEN_DEPTH[next] ?? 1) < (SCREEN_DEPTH[current] ?? 1) ? 'back' : 'forward')
+    setScreenState(next)
+  }, [])
 
   const [playerCount, setPlayerCount] = useState(4)
   const [players, setPlayers] = useState(['', '', '', ''])
@@ -6829,7 +6872,7 @@ function formatMoney(value) {
           autoCapitalize="characters"
           autoComplete="off"
         />
-        {!joinedEvent && <Button title="Find Event" loading={eventLoading} loadingTitle="Finding…" onClick={findEvent} />}
+        {!joinedEvent && <Button title="Find Event" loading={eventLoading} loadingTitle="Finding…" feedback="press" onClick={findEvent} />}
         <ErrorText>{error}</ErrorText>
 
         {joinedEvent && (
@@ -7100,6 +7143,7 @@ function formatMoney(value) {
               <Button
                 title={eventCurrentHole === 18 ? 'Finish Round' : editingEventHole ? `Save Hole ${eventCurrentHole}` : `Lock Hole ${eventCurrentHole}`}
                 loading={eventScoreLoading}
+                feedback="press"
                 onClick={saveEventHole}
               />
             </div>
@@ -7136,6 +7180,16 @@ function formatMoney(value) {
           </button>
         </div>
 
+        <div
+          key={`event-hole-${eventCurrentHole}`}
+          className={`n-hole-slide n-hole-slide--${holeSlideDirection('event', eventCurrentHole)}`}
+          {...swipeHandlers(way => {
+            const target = eventCurrentHole + (way === 'next' ? 1 : -1)
+            if (target < 1 || target > 18 || eventScoreLoading) return
+            haptic.tap()
+            goToEventHole(target)
+          })}
+        >
         <Card>
           <Stepper
             label={existingPar ? 'Par (already set)' : 'Par'}
@@ -7288,6 +7342,7 @@ function formatMoney(value) {
             </Card>
           </>
         )}
+        </div>
 
         <Button title="Live Leaderboard" variant="ghost" onClick={openEventLive} />
 
@@ -7808,7 +7863,7 @@ function formatMoney(value) {
           autoFocus
         />
         <ErrorText>{error}</ErrorText>
-        <Button title="Join Round" loading={loading} loadingTitle="Finding Round…" onClick={joinRound} />
+        <Button title="Join Round" loading={loading} loadingTitle="Finding Round…" feedback="press" onClick={joinRound} />
       </Screen>
     )
   }
@@ -8010,6 +8065,7 @@ function formatMoney(value) {
         loading={loading}
         loadingTitle="Revealing…"
         onClick={revealNextPokerHand}
+        feedback="press"
         className="n-button--auto"
       />
     )
@@ -8033,6 +8089,7 @@ function formatMoney(value) {
                 title={saveTitle}
                 loading={loading}
                 loadingTitle={editing ? 'Saving…' : isLastHole ? 'Settling…' : 'Locking In…'}
+                feedback="press"
                 onClick={editing ? saveEditedHole : saveHole}
               />
             </div>
@@ -8084,7 +8141,16 @@ function formatMoney(value) {
       </div>
 
       {onHole && (
-        <>
+        <div
+          key={`hole-${viewIndex}`}
+          className={`n-hole-slide n-hole-slide--${holeSlideDirection('round', viewIndex)}`}
+          {...swipeHandlers(way => {
+            const target = viewIndex + (way === 'next' ? 1 : -1)
+            if (target < 0 || target > playedCount) return
+            haptic.tap()
+            goToHole(target)
+          })}
+        >
           {!editing && hasWolf && (
             <div className="n-wolf-banner">
               <div className="n-wolf-slot is-current">
@@ -8238,11 +8304,11 @@ function formatMoney(value) {
               </Card>
             </>
           )}
-        </>
+        </div>
       )}
 
       {finished && (
-        <>
+        <div className="n-hole-slide n-hole-slide--forward">
           {wolfStandings}
           {skinsStandings}
           {skinsHoleByHole}
@@ -8258,7 +8324,7 @@ function formatMoney(value) {
           </Card>
           {error && <ErrorText>{error}</ErrorText>}
           <Body muted small className="n-center">Spotted a mistake? Use the ‹ arrow to go back and fix any hole.</Body>
-        </>
+        </div>
       )}
 
       {!editing && playedCount > 0 && (
@@ -8306,7 +8372,7 @@ function formatMoney(value) {
         setError('')
         setScreen('home')
       }}
-      footer={<Button title="Create Round" loading={loading} loadingTitle="Creating…" onClick={createRound} />}
+      footer={<Button title="Create Round" loading={loading} loadingTitle="Creating…" feedback="press" onClick={createRound} />}
     >
       <Eyebrow>NEW ROUND</Eyebrow>
       <Heading>Create the pot.</Heading>

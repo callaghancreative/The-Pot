@@ -1270,3 +1270,272 @@
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------
+   Motion (matches the iPhone app: mobile/src/lib/motion.js)
+   Taps 150 ms, arrivals 240-280 ms, exits 180 ms. Springy presses,
+   ease-out arrivals, ease-in exits. Reduced motion = quick fades.
+   ------------------------------------------------------------------ */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+/* Presses sink quickly and spring back on release. */
+.n-button,
+.n-step,
+.n-segment,
+.n-pill--button,
+.n-back,
+.n-navrow,
+.n-hole-arrow {
+  transition:
+    transform 0.32s var(--ease-spring),
+    opacity 0.2s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.n-button:active:not(:disabled),
+.n-segment:active:not(:disabled),
+.n-pill--button:active,
+.n-back:active,
+.n-navrow:active {
+  transform: scale(0.97);
+  opacity: 0.86;
+  transition-duration: 0.09s;
+}
+
+.n-step:active:not(:disabled),
+.n-hole-arrow:active:not(:disabled) {
+  transform: scale(0.9);
+  opacity: 0.86;
+  transition-duration: 0.09s;
+}
+
+/* Busy label cross-fades in. */
+.n-button-label {
+  display: inline-block;
+  animation: n-fade-in 0.15s var(--ease-out);
+}
+
+/* Screen content fades up the first time it appears. */
+.n-content {
+  animation: n-content-in 0.24s var(--ease-out);
+}
+
+@keyframes n-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes n-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Toast: in from above, out upwards; tap to dismiss. */
+.n-toast {
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  font-family: inherit;
+  animation: n-toast-in 0.24s var(--ease-out);
+}
+
+.n-toast.is-leaving {
+  animation: n-toast-out 0.18s var(--ease-in) forwards;
+}
+
+@keyframes n-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.96);
+  }
+}
+
+@keyframes n-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+}
+
+/* Sheet: slides fully up and back down; backdrop fades. Drag the header down. */
+.n-sheet-backdrop {
+  animation: n-fade-in 0.24s ease-out;
+}
+
+.n-sheet-backdrop.is-leaving {
+  animation: n-fade-out 0.2s ease-in forwards;
+}
+
+.n-sheet {
+  animation: n-sheet-up 0.32s var(--ease-out);
+  transition: transform 0.25s var(--ease-out);
+}
+
+.n-sheet.is-leaving {
+  animation: n-sheet-down 0.2s var(--ease-in) forwards;
+}
+
+.n-sheet-header {
+  position: relative;
+  touch-action: none;
+}
+
+.n-sheet-grabber {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 3px;
+  background: rgba(246, 240, 228, 0.25);
+}
+
+@keyframes n-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes n-sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes n-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* A scoreboard row whose value just changed glows gold for a moment. */
+.n-row {
+  position: relative;
+}
+
+.n-row.has-changed::before {
+  content: '';
+  position: absolute;
+  inset: 1px -12px;
+  border-radius: var(--radius-md);
+  background: var(--gold-tint);
+  pointer-events: none;
+  animation: n-glow 1.1s ease-in-out forwards;
+}
+
+@keyframes n-glow {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Hole card slides in from the side it came from. */
+.n-hole-slide {
+  display: grid;
+  gap: 16px;
+  touch-action: pan-y;
+}
+
+.n-hole-slide--forward {
+  animation: n-hole-in-right 0.28s var(--ease-out);
+}
+
+.n-hole-slide--back {
+  animation: n-hole-in-left 0.28s var(--ease-out);
+}
+
+@keyframes n-hole-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(56px);
+  }
+}
+
+@keyframes n-hole-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-56px);
+  }
+}
+
+/* Screen changes: the new screen slides in from the right going forward,
+   from the left going back; the pinned footer fades in under it. */
+.n-enter--forward .n-content,
+.n-enter--forward .n-backbar {
+  animation: n-screen-in-right 0.3s var(--ease-out);
+}
+
+.n-enter--back .n-content,
+.n-enter--back .n-backbar {
+  animation: n-screen-in-left 0.3s var(--ease-out);
+}
+
+.n-enter--forward .n-footer,
+.n-enter--back .n-footer {
+  animation: n-fade-in 0.3s var(--ease-out);
+}
+
+@keyframes n-screen-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(72px);
+  }
+}
+
+@keyframes n-screen-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-72px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .n-content,
+  .n-enter--forward .n-content,
+  .n-enter--back .n-content,
+  .n-enter--forward .n-backbar,
+  .n-enter--back .n-backbar,
+  .n-button-label,
+  .n-hole-slide--forward,
+  .n-hole-slide--back {
+    animation: n-fade-in 0.15s ease-out;
+  }
+
+  .n-sheet,
+  .n-sheet.is-leaving {
+    animation: none;
+  }
+
+  .n-toast,
+  .n-toast.is-leaving {
+    animation-name: n-fade-in;
+  }
+
+  .n-toast.is-leaving {
+    animation-name: n-fade-out;
+  }
+
+  .n-row.has-changed::before {
+    animation-duration: 0.6s;
+  }
+
+  .n-button:active:not(:disabled),
+  .n-segment:active:not(:disabled),
+  .n-step:active:not(:disabled) {
+    transform: none;
+  }
+}
