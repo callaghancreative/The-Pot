@@ -26,7 +26,13 @@ export default function RootLayout() {
           animation: reduceMotion ? 'fade' : Platform.OS === 'ios' ? 'default' : 'slide_from_right',
           animationDuration: reduceMotion ? 200 : undefined
         }}
-      />
+      >
+        {/* The poker showdown rises over the round as its own moment. */}
+        <Stack.Screen
+          name="showdown/[code]"
+          options={{ presentation: 'fullScreenModal', animation: reduceMotion ? 'fade' : 'slide_from_bottom', contentStyle: { backgroundColor: colors.forestDeep } }}
+        />
+      </Stack>
       </ProfileProvider>
     </SafeAreaProvider>
   )

@@ -22,6 +22,18 @@ export default function LiveRound() {
 
   useLiveHaptics(round, view)
 
+  // When the host turns the first cards, followers are taken to the showdown
+  // so nobody misses it. Only once, and never on opening the page.
+  const openShowdown = () => router.push(`/showdown/${roundCode}`)
+  const lastStep = useRef(null)
+  useEffect(() => {
+    if (!view) return
+    const step = view.pokerRevealStep
+    if (lastStep.current === 0 && step > 0 && !view.pokerRevealComplete) openShowdown()
+    lastStep.current = step
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view?.pokerRevealStep])
+
   if (loading) {
     return (
       <Screen>
@@ -63,13 +75,8 @@ export default function LiveRound() {
       <RoundScoreboard
         round={round}
         view={view}
-        showdownFooter={
-          <Body muted accessibilityLiveRegion="polite">
-            {view.pokerSpotlightIndex >= round.players.length - 1 && view.pokerSpotlightFlipped
-              ? 'Waiting for the host to announce the winner…'
-              : 'Waiting for the host…'}
-          </Body>
-        }
+        onOpenShowdown={openShowdown}
+        showdownLabel={view.pokerRevealStep > 0 ? 'Watch the Showdown' : 'Open the Showdown'}
       />
 
       {view.isComplete && view.pokerRevealComplete && (
@@ -108,9 +115,8 @@ function useLiveHaptics(round, view) {
     const prev = last.current
     last.current = snapshot
     if (!prev) return
-    // Flipped poker cards tick on their own as they land (see PokerCard).
-    if (snapshot.revealed && !prev.revealed) haptic.win()
-    else if (snapshot.complete && !prev.complete) haptic.win()
+    // The showdown screen buzzes for the poker winner and its cards.
+    if (snapshot.complete && !prev.complete) haptic.win()
     else if (snapshot.holes !== prev.holes) haptic.confirm()
   }, [round, view])
 }

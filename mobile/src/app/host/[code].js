@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { roundLink, shareLink } from '../../lib/shareLink'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -9,7 +9,7 @@ import { Choice, FadeIn, Loading, PressScale, SlideIn } from '../../components/M
 import { Segmented, Stepper } from '../../components/controls'
 import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
-import { clearHostedRound, editHole, revealNextPokerHand, saveHole, setHostedRound, undoLastHole } from '../../data/host'
+import { clearHostedRound, editHole, saveHole, setHostedRound, undoLastHole } from '../../data/host'
 import { buildRoundView } from '../../lib/roundView'
 import { OfflineBanner, describeSaveError, useOnline, useRetryWhenOnline } from '../../lib/network'
 import { ResultsCard, resultsText } from '../../components/ResultsCard'
@@ -101,13 +101,7 @@ export default function HostRound() {
     slideDirection.current = holeIndex > lastHole.current ? 1 : -1
     lastHole.current = holeIndex
   }
-  // Hole 18 locked: the round is finished, so celebrate when the poker winner shows.
-  const revealDone = view ? Boolean(view.pokerRevealComplete) : null
-  const wasRevealDone = useRef(null)
-  useEffect(() => {
-    if (revealDone === true && wasRevealDone.current === false) haptic.win()
-    wasRevealDone.current = revealDone
-  }, [revealDone])
+
   useEffect(() => {
     if (!round || !results || !onHole) return
     if (editing) {
@@ -220,19 +214,6 @@ export default function HostRound() {
     ])
   }
 
-  async function revealNext() {
-    setSaving(true)
-    try {
-      await revealNextPokerHand(round)
-      await reload()
-    } catch (err) {
-      haptic.error()
-      setError(err.message || 'Could not reveal the next hand.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   function leave() {
     Alert.alert('Leave this round?', 'The round stays saved, but this phone will stop reopening it.', [
       { text: 'Cancel', style: 'cancel' },
@@ -255,7 +236,6 @@ export default function HostRound() {
   const canSwipeHole = way => (way === 'next' ? holeIndex < playedCount : holeIndex > 0)
 
   const others = round.players.filter(p => p.id !== wolfId)
-  const isLastSpotlight = view.pokerSpotlightIndex >= round.players.length - 1 && view.pokerSpotlightFlipped
   const showBanner = created === '1' && view.holesScored === 0 && !bannerClosed
   const saveTitle = editing ? `Save Hole ${hole}` : holeIndex === 17 ? 'Lock & Settle' : `Lock Hole ${hole}`
 
@@ -428,18 +408,7 @@ export default function HostRound() {
 
       {!onHole && (
         <FadeIn style={styles.slide}>
-          <RoundScoreboard
-            round={round}
-            view={view}
-            showdownFooter={
-              <Button
-                title={view.pokerSpotlightFlipped ? (isLastSpotlight ? 'Announce the Winner' : 'Next Player') : 'Flip Cards'}
-                onPress={revealNext}
-                loading={saving}
-                feedback="press"
-              />
-            }
-          />
+          <RoundScoreboard round={round} view={view} onOpenShowdown={() => router.push(`/showdown/${round.round_code}?host=1`)} />
           {view.pokerRevealComplete && (
             <>
               <SectionTitle title="Share the results" />

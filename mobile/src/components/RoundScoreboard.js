@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { LayoutAnimation, StyleSheet, Text, View } from 'react-native'
-import { Body, Card, Eyebrow, Heading, Row, SectionTitle } from './ui'
+import { Body, Button, Card, Eyebrow, Heading, Row, SectionTitle } from './ui'
 import { PokerCard, spokenCard } from './PokerCard'
 import { Pop } from './Motion'
 import { isReduceMotion } from '../lib/motion'
@@ -52,11 +52,12 @@ function useGlideOnChange(key) {
   }
 }
 
-export function RoundScoreboard({ round, view, showdownFooter }) {
+export function RoundScoreboard({ round, view, showdownFooter, onOpenShowdown, showdownLabel }) {
   const players = round.players
   useGlideOnChange(`${view.holesScored}-${view.pokerRevealStep}`)
   return (
     <View style={{ gap: space.sm }}>
+      {view.hasPoker && <ShowdownCta round={round} view={view} onOpenShowdown={onOpenShowdown} showdownLabel={showdownLabel} />}
       {!view.isComplete && <PotSection round={round} view={view} />}
 
       {view.hasWolf && (
@@ -124,7 +125,7 @@ export function RoundScoreboard({ round, view, showdownFooter }) {
         </>
       )}
 
-      {view.hasPoker && <PokerSection round={round} view={view} showdownFooter={showdownFooter} />}
+      {view.hasPoker && <PokerSection round={round} view={view} showdownFooter={showdownFooter} onOpenShowdown={onOpenShowdown} showdownLabel={showdownLabel} />}
 
       {view.isComplete && <PotSection round={round} view={view} />}
 
@@ -156,6 +157,22 @@ export function RoundScoreboard({ round, view, showdownFooter }) {
         </>
       )}
     </View>
+  )
+}
+
+// Once the round is over, the showdown is the next thing to do: a big card at
+// the top that opens it on its own screen.
+function ShowdownCta({ round, view, onOpenShowdown, showdownLabel }) {
+  if (!view.isComplete || view.pokerRevealComplete || !onOpenShowdown) return null
+  return (
+        <Card style={styles.showdownCta}>
+          <Eyebrow>THE SHOWDOWN</Eyebrow>
+          <Heading size="md" style={styles.center}>{view.pokerRevealStep > 0 ? 'The showdown is on' : 'Time to show your cards'}</Heading>
+          <Body muted style={styles.center}>
+            {round.players.length} players · best five cards take the pot
+          </Body>
+          <Button title={showdownLabel || (view.pokerRevealStep > 0 ? 'Continue the Showdown' : 'Start the Showdown')} onPress={onOpenShowdown} feedback="press" style={styles.ctaButton} />
+        </Card>
   )
 }
 
@@ -201,7 +218,7 @@ function PotSection({ round, view }) {
   )
 }
 
-function PokerSection({ round, view, showdownFooter }) {
+function PokerSection({ round, view, showdownFooter, onOpenShowdown, showdownLabel }) {
   const settings = view.pokerSettings
   const detail =
     view.pokerRevealMode === 'end' && !view.pokerRevealComplete
@@ -247,7 +264,7 @@ function PokerSection({ round, view, showdownFooter }) {
         })}
       </Card>
 
-      {view.isComplete && !view.pokerRevealComplete && spotlight && (
+      {view.isComplete && !view.pokerRevealComplete && !onOpenShowdown && spotlight && (
         <Card style={styles.showdown}>
           <Eyebrow>SHOWDOWN</Eyebrow>
           <Heading size="md">{spotlight.name}</Heading>
@@ -368,6 +385,8 @@ const styles = StyleSheet.create({
   center: { textAlign: 'center' },
   small: { fontSize: 13 },
   showdown: { alignItems: 'center', gap: space.md, paddingVertical: space.lg },
+  showdownCta: { alignItems: 'center', gap: space.sm, paddingVertical: space.lg, borderColor: colors.gold },
+  ctaButton: { alignSelf: 'stretch', marginTop: space.sm },
   handName: { color: colors.gold, fontFamily: fonts.heading, fontSize: 22 },
   winnerCard: { alignItems: 'center', gap: space.sm, paddingVertical: space.lg, borderColor: colors.gold },
   completeCard: { alignItems: 'center', paddingVertical: space.lg },
