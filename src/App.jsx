@@ -4889,16 +4889,8 @@ function App() {
 
       showToast('Round finished')
 
-      // The last hole's button reads "Settle the Pot" regardless of which
-      // games are on; when Poker's one of them, settling also jumps
-      // straight down to its cards.
-      if (hasPoker) {
-        requestAnimationFrame(() => {
-          document
-            .getElementById('poker-reveal-section')
-            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        })
-      }
+      // The finished view (standings, then the showdown) starts at the top.
+      requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
 
       return
     }

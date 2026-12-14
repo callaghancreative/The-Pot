@@ -1282,7 +1282,7 @@
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
-/* Presses sink quickly and spring back on release. */
+/* Presses sink quickly and ease back on release. */
 .n-button,
 .n-step,
 .n-segment,
@@ -1290,8 +1290,10 @@
 .n-back,
 .n-navrow,
 .n-hole-arrow {
+  /* Ease back to exactly full size on release: no overshoot, so a wide
+     button never looks like it grows past its own edges. */
   transition:
-    transform 0.32s var(--ease-spring),
+    transform 0.22s var(--ease-out),
     opacity 0.2s ease,
     background-color 0.15s ease,
     color 0.15s ease,
