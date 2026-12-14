@@ -1,0 +1,67 @@
+name: iPhone send to TestFlight
+
+# Sends the latest finished iPhone build to TestFlight. Runs when
+# mobile/store/ios-submit-request.txt changes, or from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-99mlkb]
+    paths:
+      - 'mobile/store/ios-submit-request.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      APP_VARIANT: store
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install
+        working-directory: mobile
+        run: npm ci
+
+      - name: App Store Connect key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: printf '%s\n' "$ASC_API_KEY_P8" > mobile/AuthKey.p8
+
+      - name: Wait for the latest build, then submit
+        working-directory: mobile
+        run: |
+          set -o pipefail
+          {
+            for i in $(seq 1 80); do
+              npx --yes eas-cli@latest build:list --platform ios --limit 1 --json --non-interactive > ../latest.json
+              STATUS=$(node -e 'console.log(require("../latest.json")[0].status)')
+              ID=$(node -e 'console.log(require("../latest.json")[0].id)')
+              echo "Build $ID: $STATUS"
+              case "$STATUS" in FINISHED) break;; ERRORED|CANCELED) exit 1;; esac
+              sleep 60
+            done
+            npx --yes eas-cli@latest submit --platform ios --profile production --id "$ID" --non-interactive --wait
+          } 2>&1 | tee "$RUNNER_TEMP/eas-submit.log"
+
+      - name: Publish the log
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LOG="$RUNNER_TEMP/eas-submit.log"
+          [ -f "$LOG" ] || echo "No log (failed before the submit step)." > "$LOG"
+          sed -i 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$LOG"
+          cp "$LOG" ios-submit-log.txt
+          gh release view ios-build-log >/dev/null 2>&1 || \
+            gh release create ios-build-log --prerelease --title "iPhone build log" --notes "Latest iPhone build log." --target "$GITHUB_SHA"
+          gh release upload ios-build-log ios-submit-log.txt --clobber

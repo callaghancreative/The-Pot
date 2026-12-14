@@ -16,7 +16,13 @@
   },
   "submit": {
     "production": {
-      "ios": {}
+      "ios": {
+        "ascAppId": "6846912280",
+        "appleTeamId": "7B4BT7BG7M",
+        "ascApiKeyPath": "./AuthKey.p8",
+        "ascApiKeyIssuerId": "44ca0513-c0b0-4f48-a96d-9292dc7b71b4",
+        "ascApiKeyId": "V8X9RC3T49"
+      }
     }
   }
 }
