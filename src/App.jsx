@@ -1726,6 +1726,7 @@ function App() {
   // The poker showdown, open full screen over the round (host or viewer).
   const [showdownOpen, setShowdownOpen] = useState(false)
   const closeShowdown = useCallback(() => setShowdownOpen(false), [])
+  const revealQueue = useRef(Promise.resolve())
   // Viewers are taken into the showdown when the host turns the first cards,
   // once, and never just for opening the page.
   const viewerRevealStep = screen === 'live-viewer' ? Number(joinedRound?.poker_reveal_step) || 0 : null
@@ -5530,37 +5531,28 @@ function App() {
   // bumping poker_reveal_step on the round row — it rides the same
   // realtime subscription viewers already use to follow current_hole, so
   // nothing else needs to change to keep everyone in sync.
-  async function revealNextPokerHand() {
+  // Showdown taps move on instantly: the new step shows straight away and is
+  // saved in the background, one save after another, so viewers follow in order.
+  function revealNextPokerHand() {
     if (!activeRound) return
-
-    try {
-      setError('')
-      setLoading(true)
-
-      const nextStep = Math.min(
-        (Number(activeRound.poker_reveal_step) || 0) + 1,
-        getPokerRevealTotalSteps(activeRound.players.length)
-      )
-
+    const from = Number(activeRound.poker_reveal_step) || 0
+    const nextStep = Math.min(from + 1, getPokerRevealTotalSteps(activeRound.players.length))
+    if (nextStep === from) return
+    const roundId = activeRound.id
+    setError('')
+    setActiveRound(current => ({ ...current, poker_reveal_step: nextStep }))
+    revealQueue.current = revealQueue.current.then(async () => {
       const { error: revealError } = await supabase
         .from('rounds')
         .update({ poker_reveal_step: nextStep })
-        .eq('id', activeRound.id)
-
-      if (revealError) throw revealError
-
-      setActiveRound(current => ({
-        ...current,
-        poker_reveal_step: nextStep
-      }))
-    } catch (err) {
-      console.error('Poker reveal failed:', err)
-      setError(
-        err.message || 'Could not reveal the next hand.'
-      )
-    } finally {
-      setLoading(false)
-    }
+        .eq('id', roundId)
+      if (revealError) {
+        console.error('Poker reveal failed:', revealError)
+        // Step back to the last saved point and say why.
+        setActiveRound(current => (current?.id === roundId ? { ...current, poker_reveal_step: from } : current))
+        setError(revealError.message || 'Could not save that step. Check your signal and try again.')
+      }
+    })
   }
 
   async function generateUniqueRoundCode() {
@@ -6717,7 +6709,7 @@ function formatMoney(value) {
     const livePot = (
       <>
         <SectionTitle
-          title={finished ? 'Final Pot' : 'Live Pot'}
+          title={finished ? 'Final Standings' : 'Live Pot'}
           detail={hasPoker && !pokerRevealComplete ? 'Poker counts after the showdown' : finished ? 'Final balance' : 'Current position'}
         />
         {finished && hasPoker && !pokerRevealComplete ? (
@@ -6911,7 +6903,7 @@ function formatMoney(value) {
 
     const settleUp = finished && settlementPayments.length > 0 && (hasPoker ? pokerRevealComplete : true) && (
       <>
-        <SectionTitle title="Settle Up" detail={`${settlementPayments.length} ${settlementPayments.length === 1 ? 'payment' : 'payments'}`} />
+        <SectionTitle title="Payout Summary" detail={`${settlementPayments.length} ${settlementPayments.length === 1 ? 'payment' : 'payments'}`} />
         <Card>
           {settlementPayments.map((payment, index) => (
             <Row
@@ -8177,14 +8169,16 @@ function formatMoney(value) {
         </div>
       )}
 
+      {/* The pot first (final standings once finished), then who pays whom,
+          then each game's own scores. */}
       {viewerBoard.showdownCta}
+      {viewerBoard.livePot}
+      {viewerBoard.settleUp}
       {viewerBoard.wolfStandings}
       {viewerBoard.skinsStandings}
       {viewerBoard.skinsHoleByHole}
       {viewerBoard.matchplayBlock}
       {viewerBoard.pokerBlock}
-      {viewerBoard.livePot}
-      {viewerBoard.settleUp}
 
       {isComplete && (
         <Card className="n-card--center n-finish-card">
@@ -8535,14 +8529,15 @@ function formatMoney(value) {
 
       {finished && (
         <div className="n-hole-slide n-hole-slide--forward">
+          {/* Final standings first, then who pays whom, then each game. */}
           {showdownCta}
+          {livePot}
+          {settleUp}
           {wolfStandings}
           {skinsStandings}
           {skinsHoleByHole}
           {matchplayBlock}
           {pokerBlock}
-          {livePot}
-          {settleUp}
 
           <Card className="n-card--center n-finish-card">
             <Eyebrow>ROUND COMPLETE</Eyebrow>
@@ -8584,7 +8579,7 @@ function formatMoney(value) {
         round={activeRound}
         pokerRows={pokerResults}
         isHost
-        busy={loading}
+        busy={false}
         error={error}
         onAdvance={revealNextPokerHand}
         onClose={closeShowdown}
