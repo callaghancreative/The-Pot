@@ -1,4 +1,5 @@
 import { Body, Eyebrow, Heading, Screen } from '../components/ui'
+import { Loading } from '../components/Motion'
 import { useProfile } from '../data/profile'
 import { GolfGroups } from '../components/ProfileSections'
 
@@ -8,7 +9,7 @@ export default function GolfGroupsScreen() {
     <Screen>
       <Eyebrow>MY PROFILE</Eyebrow>
       <Heading>Crews</Heading>
-      {!ready ? <Body muted>Loading…</Body> : profile?.display_name ? <GolfGroups /> : <Body muted>Create your profile first.</Body>}
+      {!ready ? <Loading rows={2} /> : profile?.display_name ? <GolfGroups /> : <Body muted>Create your profile first.</Body>}
     </Screen>
   )
 }

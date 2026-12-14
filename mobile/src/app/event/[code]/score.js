@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useKeepAwake } from 'expo-keep-awake'
 import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle, useToast } from '../../../components/ui'
 import { Segmented, Stepper } from '../../../components/controls'
+import { Choice, Loading, PressScale, SlideIn } from '../../../components/Motion'
 import { RoundScoreboard } from '../../../components/RoundScoreboard'
 import { fetchSideRound, holePar, saveEventHole, savedEventScores, useLiveEvent } from '../../../data/events'
 import { buildRoundView } from '../../../lib/roundView'
@@ -38,6 +39,13 @@ export default function EventScoring() {
   const savingRef = useRef(false)
   const [error, setError] = useState('')
   const [showPot, setShowPot] = useState(false)
+  // Which way the hole card slides in: forward from the right, back from the left.
+  const lastHole = useRef(hole)
+  const slideDirection = useRef(1)
+  if (lastHole.current !== hole) {
+    slideDirection.current = (hole ?? 0) > (lastHole.current ?? 0) ? 1 : -1
+    lastHole.current = hole
+  }
   const scrollRef = useRef(null)
   const [toast, showToast] = useToast()
   const online = useOnline()
@@ -75,7 +83,7 @@ export default function EventScoring() {
 
   const sideView = useMemo(() => (side?.round?.games.length ? buildRoundView(side.round, side.results) : null), [side])
 
-  if (loading) return <Screen><Body muted>Loading…</Body></Screen>
+  if (loading) return <Screen><Loading label="Loading your group" /></Screen>
   if (!event || !myGroup) {
     return (
       <Screen>
@@ -119,11 +127,10 @@ export default function EventScoring() {
       if (outcome.finished) haptic.win()
       else haptic.confirm()
       await Promise.all([reload(), loadSide()])
-      if (outcome.finished) router.replace(`/event/${event.event_code}`)
+      if (outcome.finished) router.dismissTo(`/event/${event.event_code}`)
       else {
         showToast(hole < progress ? `Hole ${hole} updated` : `Hole ${hole} saved`)
         setHole(outcome.nextHole)
-        scrollRef.current?.scrollTo({ y: 0, animated: true })
       }
     } catch (err) {
       haptic.error()
@@ -145,7 +152,7 @@ export default function EventScoring() {
             {sideView ? (
               <Button title="Group Pot" variant="secondary" onPress={() => setShowPot(true)} style={styles.footerSide} accessibilityHint="Opens your group's side-game standings" />
             ) : null}
-            <Button title={hole === 18 ? 'Save & Finish' : `Save Hole ${hole}`} onPress={() => save()} loading={saving} feedback="none" style={styles.footerMain} />
+            <Button title={hole === 18 ? 'Save & Finish' : `Save Hole ${hole}`} onPress={() => save()} loading={saving} feedback="press" style={styles.footerMain} />
           </View>
         </View>
       }
@@ -161,6 +168,16 @@ export default function EventScoring() {
         <NavButton disabled={hole >= progress} onPress={() => setHole(h => Math.min(progress, h + 1))} />
       </View>
 
+      <SlideIn
+        slideKey={hole}
+        direction={slideDirection.current}
+        style={styles.slide}
+        onSwipe={way => {
+          haptic.tap()
+          setHole(h => (way === 'next' ? Math.min(progress, h + 1) : Math.max(1, h - 1)))
+        }}
+        canSwipe={way => (way === 'next' ? hole < progress : hole > 1)}
+      >
       <Card>
         <Stepper label="Par" value={par} min={3} max={5} onChange={setPar} />
       </Card>
@@ -210,8 +227,9 @@ export default function EventScoring() {
                     {POKER_FLAGS.map(flag => {
                       const selected = Boolean(poker[rp.id]?.[flag.key])
                       return (
-                        <Pressable
+                        <Choice
                           key={flag.key}
+                          selected={selected}
                           onPress={() => {
                             haptic.tap()
                             setPoker(cur => ({ ...cur, [rp.id]: togglePokerFlag(cur[rp.id], flag.key) }))
@@ -219,10 +237,13 @@ export default function EventScoring() {
                           accessibilityRole="checkbox"
                           accessibilityState={{ checked: selected }}
                           accessibilityLabel={`${player.display_name} ${flag.label}, ${flag.detail}`}
-                          style={({ pressed }) => [styles.flag, selected && styles.flagOn, pressed && { opacity: 0.8 }]}
-                        >
-                          <Text style={[styles.flagText, selected && styles.flagTextOn]} numberOfLines={1} adjustsFontSizeToFit>{flag.label}</Text>
-                        </Pressable>
+                          style={styles.flag}
+                          label={flag.label}
+                          textStyle={styles.flagText}
+                          selectedTextStyle={styles.flagTextOn}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                        />
                       )
                     })}
                   </View>
@@ -232,6 +253,8 @@ export default function EventScoring() {
           </Card>
         </>
       )}
+
+      </SlideIn>
 
       {sideView && (
         <Modal visible={showPot} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowPot(false)}>
@@ -248,29 +271,35 @@ export default function EventScoring() {
         </Modal>
       )}
 
-      <Button title="Event Leaderboard" variant="ghost" onPress={() => router.replace(`/event/${event.event_code}`)} />
+      <Button title="Event Leaderboard" variant="ghost" onPress={() => router.dismissTo(`/event/${event.event_code}`)} />
     </Screen>
   )
 }
 
 function NavButton({ previous, disabled, onPress }) {
   return (
-    <Pressable
-      onPress={onPress}
+    <PressScale
+      onPress={() => {
+        haptic.tap()
+        onPress()
+      }}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={previous ? 'Previous hole' : 'Next hole'}
       accessibilityState={{ disabled: Boolean(disabled) }}
       hitSlop={6}
-      style={({ pressed }) => [styles.navButton, disabled && { opacity: 0.3 }, pressed && { opacity: 0.75 }]}
+      scaleTo={0.9}
+      restingOpacity={disabled ? 0.3 : 1}
+      style={styles.navButton}
     >
       <Text style={styles.navText}>{previous ? '‹' : '›'}</Text>
-    </Pressable>
+    </PressScale>
   )
 }
 
 const styles = StyleSheet.create({
   holeNav: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  slide: { gap: space.md },
   footerRow: { flexDirection: 'row', gap: space.sm },
   footerSide: { flex: 1, paddingHorizontal: space.sm },
   footerMain: { flex: 2, paddingHorizontal: space.sm },

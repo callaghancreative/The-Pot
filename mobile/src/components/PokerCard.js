@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, Animated, StyleSheet, Text, View } from 'react-native'
 import { colors, fonts } from '../lib/theme'
+import { haptic } from '../lib/haptics'
+import { duration, ease } from '../lib/motion'
 
 const SUITS = { S: '♠', H: '♥', D: '♦', C: '♣' }
 const SUIT_NAMES = { S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs' }
@@ -13,24 +15,35 @@ export function spokenCard(card) {
 }
 
 // A playing card that flips face up on a 3D turn. Respects the phone's
-// Reduce Motion setting by swapping instantly instead.
-export function PokerCard({ card, flipped = true, delay = 0, size = 'md' }) {
+// Reduce Motion setting by swapping instantly instead. `land` is the haptic
+// felt the moment this card's face turns to you: 'tick' for most cards,
+// 'thump' for the last card of a hand.
+export function PokerCard({ card, flipped = true, delay = 0, size = 'md', land }) {
   const [turn] = useState(() => new Animated.Value(flipped ? 1 : 0))
+  const wasFlipped = useRef(flipped)
 
   useEffect(() => {
     let cancelled = false
+    let timer = null
+    const turning = flipped && !wasFlipped.current
+    wasFlipped.current = flipped
     AccessibilityInfo.isReduceMotionEnabled().then(reduce => {
       if (cancelled) return
+      const feel = () => (land === 'thump' ? haptic.flip() : land === 'tick' ? haptic.tick() : null)
       if (reduce) {
         turn.setValue(flipped ? 1 : 0)
+        if (turning && land === 'thump') feel()
         return
       }
-      Animated.timing(turn, { toValue: flipped ? 1 : 0, duration: 520, delay: delay * 1000, useNativeDriver: true }).start()
+      Animated.timing(turn, { toValue: flipped ? 1 : 0, duration: duration.flip, delay: delay * 1000, easing: ease.inOut, useNativeDriver: true }).start()
+      // Halfway through the turn is when the face comes into view.
+      if (turning && land) timer = setTimeout(feel, delay * 1000 + duration.flip / 2)
     })
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
-  }, [flipped, delay, turn])
+  }, [flipped, delay, turn, land])
 
   const rank = card.slice(0, -1)
   const suit = card.slice(-1)

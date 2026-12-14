@@ -1,6 +1,9 @@
-import { StyleSheet, Text, View } from 'react-native'
+import { useRef } from 'react'
+import { LayoutAnimation, StyleSheet, Text, View } from 'react-native'
 import { Body, Card, Eyebrow, Heading, Row, SectionTitle } from './ui'
 import { PokerCard, spokenCard } from './PokerCard'
+import { Pop } from './Motion'
+import { isReduceMotion } from '../lib/motion'
 import { colors, fonts, radius, space } from '../lib/theme'
 import { formatDollars, formatMoney, formatSigned, spokenMoney } from '../lib/format'
 
@@ -37,8 +40,21 @@ export function WolfBanner({ view }) {
   )
 }
 
+// When a new hole lands, players who change places glide to their new row
+// instead of jumping. Runs before the commit that reorders them.
+function useGlideOnChange(key) {
+  const last = useRef(key)
+  if (last.current !== key) {
+    last.current = key
+    if (!isReduceMotion()) {
+      LayoutAnimation.configureNext({ duration: 360, update: { type: LayoutAnimation.Types.spring, springDamping: 0.82 } })
+    }
+  }
+}
+
 export function RoundScoreboard({ round, view, showdownFooter }) {
   const players = round.players
+  useGlideOnChange(`${view.holesScored}-${view.pokerRevealStep}`)
   return (
     <View style={{ gap: space.sm }}>
       {!view.isComplete && <PotSection round={round} view={view} />}
@@ -236,8 +252,15 @@ function PokerSection({ round, view, showdownFooter }) {
           <Eyebrow>SHOWDOWN</Eyebrow>
           <Heading size="md">{spotlight.name}</Heading>
           <View style={styles.cardRow}>
-            {splitHand(spotlightCards, spotlightHand).best.map((card, i) => (
-              <PokerCard key={`${card}-${i}`} card={card} flipped={view.pokerSpotlightFlipped} delay={i * 0.12} size="lg" />
+            {splitHand(spotlightCards, spotlightHand).best.map((card, i, arr) => (
+              <PokerCard
+                key={`${card}-${i}`}
+                card={card}
+                flipped={view.pokerSpotlightFlipped}
+                delay={i * 0.12}
+                size="lg"
+                land={i === arr.length - 1 ? 'thump' : 'tick'}
+              />
             ))}
           </View>
           {view.pokerSpotlightFlipped && spotlightHand ? (
@@ -260,6 +283,7 @@ function PokerSection({ round, view, showdownFooter }) {
       )}
 
       {view.isComplete && view.pokerRevealComplete && settlement?.outcome?.status === 'winner' && (
+        <Pop>
         <Card style={styles.winnerCard}>
           <Eyebrow>🏆 POKER WINNER</Eyebrow>
           <Heading>{settlement.outcome.winner.player.name}</Heading>
@@ -277,6 +301,7 @@ function PokerSection({ round, view, showdownFooter }) {
           ))}
           <Body style={styles.gold}>Total received: {formatDollars(settlement.winnerReceives)}</Body>
         </Card>
+        </Pop>
       )}
 
       {view.isComplete && view.pokerRevealComplete && view.pokerOutcome?.status === 'tie' && (

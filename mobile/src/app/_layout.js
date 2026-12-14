@@ -1,14 +1,17 @@
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { useFonts, BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque'
 import { Inter_400Regular, Inter_600SemiBold } from '@expo-google-fonts/inter'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { colors } from '../lib/theme'
 import { ProfileProvider } from '../data/profile'
+import { useReducedMotion } from '../lib/motion'
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({ BricolageGrotesque_700Bold, Inter_400Regular, Inter_600SemiBold })
+  // Native iOS push (with edge swipe back); a quick fade when Reduce Motion is on.
+  const reduceMotion = useReducedMotion()
 
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: colors.forest }} />
 
@@ -20,7 +23,8 @@ export default function RootLayout() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.forest },
-          animation: 'slide_from_right'
+          animation: reduceMotion ? 'fade' : Platform.OS === 'ios' ? 'default' : 'slide_from_right',
+          animationDuration: reduceMotion ? 200 : undefined
         }}
       />
       </ProfileProvider>

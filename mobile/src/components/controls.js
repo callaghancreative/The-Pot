@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { haptic } from '../lib/haptics'
 import { colors, fonts, minTouch, radius, space } from '../lib/theme'
+import { Choice, PressScale } from './Motion'
 
 // A row of mutually exclusive choices (radio group).
 export function Segmented({ options, value, onChange, label, vertical }) {
@@ -9,8 +10,9 @@ export function Segmented({ options, value, onChange, label, vertical }) {
       {options.map(option => {
         const selected = option.value === value
         return (
-          <Pressable
+          <Choice
             key={String(option.value)}
+            selected={selected}
             accessibilityRole="radio"
             accessibilityState={{ selected }}
             accessibilityLabel={option.a11y || String(option.label)}
@@ -18,12 +20,12 @@ export function Segmented({ options, value, onChange, label, vertical }) {
               if (!selected) haptic.tap()
               onChange(option.value)
             }}
-            style={({ pressed }) => [styles.segment, vertical && styles.segmentVertical, selected && styles.segmentActive, pressed && styles.pressed]}
-          >
-            <Text style={[styles.segmentText, selected && styles.segmentTextActive]} numberOfLines={vertical ? undefined : 2}>
-              {option.label}
-            </Text>
-          </Pressable>
+            style={[styles.segment, vertical && styles.segmentVertical]}
+            label={option.label}
+            textStyle={styles.segmentText}
+            selectedTextStyle={styles.segmentTextActive}
+            numberOfLines={vertical ? undefined : 2}
+          />
         )
       })}
     </View>
@@ -38,7 +40,7 @@ export function Stepper({ label, value, onChange, min = 0, max = 100, step = 1, 
       haptic.tap()
       onChange(clamped)
     } else {
-      haptic.warn()
+      haptic.limit()
     }
   }
   return (
@@ -63,16 +65,18 @@ export function Stepper({ label, value, onChange, min = 0, max = 100, step = 1, 
 
 function StepButton({ symbol, onPress, disabled, large }) {
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
       disabled={disabled}
       importantForAccessibility="no"
       accessibilityElementsHidden
       hitSlop={6}
-      style={({ pressed }) => [styles.stepButton, large && styles.stepButtonLarge, pressed && styles.pressed, disabled && styles.disabled]}
+      scaleTo={0.9}
+      restingOpacity={disabled ? 0.35 : 1}
+      style={[styles.stepButton, large && styles.stepButtonLarge]}
     >
       <Text style={[styles.stepSymbol, large && styles.stepSymbolLarge]}>{symbol}</Text>
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -95,10 +99,8 @@ export function Toggle({ label, detail, value, onChange }) {
       </View>
       <Switch
         value={Boolean(value)}
-        onValueChange={next => {
-          haptic.tap()
-          onChange(next)
-        }}
+        // The system switch gives its own tick, so no extra haptic here.
+        onValueChange={next => onChange(next)}
         trackColor={{ true: colors.gold, false: 'rgba(246,240,228,0.2)' }}
         thumbColor={colors.cream}
         importantForAccessibility="no"

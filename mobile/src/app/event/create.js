@@ -36,7 +36,7 @@ export default function CreateEvent() {
       <Body muted>Every group uses the same basis for the event and side games.</Body>
       <Segmented label="Scoring basis" value={basis} onChange={setBasis} options={[{ value: 'nett', label: 'Nett' }, { value: 'gross', label: 'Gross' }]} />
       <ErrorText>{error}</ErrorText>
-      <Button title="Create Event" onPress={submit} loading={busy} feedback="none" />
+      <Button title="Create Event" onPress={submit} loading={busy} feedback="press" />
     </Screen>
   )
 }

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
 import { eventLink, shareLink } from '../../../lib/shareLink'
-import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle } from '../../../components/ui'
+import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle, goHome } from '../../../components/ui'
+import { Loading } from '../../../components/Motion'
 import { Segmented, Stepper, Toggle } from '../../../components/controls'
 import { PlayerPicker } from '../../../components/PlayerPicker'
 import { buildEventLeaderboard, enterEventGroup, formatToPar, useLiveEvent, validateGroupEntry } from '../../../data/events'
@@ -16,7 +17,7 @@ export default function EventLobby() {
   const eventCode = String(code || '').toUpperCase()
   const { event, myGroup, error, loading, refreshing, refresh, reload } = useLiveEvent(eventCode)
 
-  if (loading) return <Screen><Body muted>Loading event {eventCode}…</Body></Screen>
+  if (loading) return <Screen><Loading label={`Loading event ${eventCode}`} /></Screen>
   if (!event) {
     return (
       <Screen>
@@ -86,7 +87,7 @@ export default function EventLobby() {
       <Body muted style={{ fontSize: 13 }}>
         Each group scorer enters one {event.scoring_basis === 'nett' ? 'nett' : 'gross'} score per golfer. The table updates automatically.
       </Body>
-      <Button title="Leave Event" variant="ghost" onPress={() => router.replace('/')} />
+      <Button title="Leave Event" variant="ghost" onPress={goHome} />
     </Screen>
   )
 }
@@ -181,7 +182,7 @@ function EnterGroup({ eventCode, onEntered }) {
         )}
       </Card>
       <ErrorText>{error}</ErrorText>
-      <Button title="Enter My Group" onPress={submit} loading={busy} feedback="none" />
+      <Button title="Enter My Group" onPress={submit} loading={busy} feedback="press" />
     </>
   )
 }

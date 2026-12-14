@@ -61,9 +61,9 @@ export function MyGolfers() {
         ))}
       </Card>
       <Field label="FRIEND’S GOLFER CODE" value={code} onChangeText={v => setCode(v.toUpperCase())} autoCapitalize="characters" autoCorrect={false} placeholder="Golfer code" />
-      <Button title="Add Friend" variant="secondary" loading={busy} onPress={() => run(async () => { await p.linkByCode(code); setCode('') })} feedback="none" />
+      <Button title="Add Friend" variant="secondary" loading={busy} onPress={() => run(async () => { await p.linkByCode(code); setCode('') })} feedback="press" />
       <Field label="GUEST NAME" value={guest} onChangeText={setGuest} autoCapitalize="words" placeholder="Guest golfer name" />
-      <Button title="Add Guest" variant="secondary" loading={busy} onPress={() => run(async () => { await p.addGuest(guest); setGuest('') })} feedback="none" />
+      <Button title="Add Guest" variant="secondary" loading={busy} onPress={() => run(async () => { await p.addGuest(guest); setGuest('') })} feedback="press" />
       <ErrorText>{error}</ErrorText>
     </>
   )
@@ -110,7 +110,7 @@ export function SavedGroups() {
           title="Save Line-up"
           variant="secondary"
           loading={busy}
-          feedback="none"
+          feedback="press"
           onPress={() =>
             run(async () => {
               await p.createSavedGroup(name, picked.map(key => p.golferChoices.find(c => c.key === key)).filter(Boolean))
@@ -150,7 +150,7 @@ export function GolfGroups() {
                   {m.profile_id === group.created_by ? ' · Owner' : ''}
                 </Text>
                 {mine && m.profile_id !== group.created_by && (
-                  <Button title="Remove" variant="ghost" style={styles.inlineButton} onPress={() => run(() => p.removeGolfGroupMember(group, m.profile_id))} />
+                  <Button title="Remove" variant="ghost" style={styles.inlineButton} feedback="press" onPress={() => run(() => p.removeGolfGroupMember(group, m.profile_id))} />
                 )}
               </View>
             ))}
@@ -198,7 +198,7 @@ export function GolfGroups() {
           title="Create Crew"
           variant="secondary"
           loading={busy}
-          feedback="none"
+          feedback="press"
           onPress={() =>
             run(async () => {
               await p.createGolfGroup(name, picked)

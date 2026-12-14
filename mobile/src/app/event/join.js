@@ -48,7 +48,7 @@ export default function JoinEvent() {
         style={{ fontSize: 30, letterSpacing: 10, textAlign: 'center' }}
       />
       <ErrorText>{error}</ErrorText>
-      <Button title="Find Event" onPress={find} loading={busy} feedback="none" />
+      <Button title="Find Event" onPress={find} loading={busy} feedback="press" />
     </Screen>
   )
 }

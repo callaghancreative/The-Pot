@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { router } from 'expo-router'
 import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { Body, Button, Card, ErrorText, Eyebrow, Field, Heading, Screen, SectionTitle } from '../components/ui'
+import { Body, Button, Card, ErrorText, Eyebrow, Field, Heading, Screen, SectionTitle, goHome } from '../components/ui'
+import { Loading } from '../components/Motion'
 import { useProfile } from '../data/profile'
 import { useAction } from '../components/ProfileSections'
 import { haptic } from '../lib/haptics'
@@ -10,7 +11,7 @@ import { colors, fonts, space } from '../lib/theme'
 
 export default function ProfileScreen() {
   const p = useProfile()
-  if (!p.ready) return <Screen><Body muted>Loading…</Body></Screen>
+  if (!p.ready) return <Screen><Loading rows={2} /></Screen>
   return p.profile?.display_name ? <MyProfile /> : <ProfileSetup />
 }
 
@@ -25,7 +26,7 @@ function ProfileSetup() {
       <Body muted>Add your name and you’re in. No login required.</Body>
       <Field label="YOUR NAME" value={name} onChangeText={setName} placeholder="Ben" autoCapitalize="words" autoFocus textContentType="givenName" returnKeyType="done" onSubmitEditing={() => run(() => saveProfile(name), { success: 'win' })} />
       <ErrorText>{error}</ErrorText>
-      <Button title="Create My Profile" loading={busy} onPress={() => run(() => saveProfile(name), { success: 'win' })} feedback="none" />
+      <Button title="Create My Profile" loading={busy} onPress={() => run(() => saveProfile(name), { success: 'win' })} feedback="press" />
       <Body muted style={styles.small}>Your profile is kept on this phone.</Body>
     </Screen>
   )
@@ -48,7 +49,7 @@ function MyProfile() {
           style: 'destructive',
           onPress: async () => {
             const ok = await del.run(() => p.deleteProfile())
-            if (ok) router.replace('/')
+            if (ok) goHome()
           }
         }
       ]
@@ -100,7 +101,7 @@ function MyProfile() {
 
       <SectionTitle title="Account" />
       <ErrorText>{del.error}</ErrorText>
-      <Button title="Delete My Profile" variant="danger" onPress={confirmDelete} loading={del.busy} feedback="none" />
+      <Button title="Delete My Profile" variant="danger" onPress={confirmDelete} loading={del.busy} />
     </Screen>
   )
 }
