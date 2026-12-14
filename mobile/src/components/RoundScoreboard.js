@@ -100,7 +100,7 @@ export function RoundScoreboard({ round, view, showdownFooter, onOpenShowdown, s
                   const won = Number(result.skins_won || 0)
                   return (
                     <Row
-                      key={result.id}
+                      key={result.id || `hole-${result.hole}`}
                       label={`Hole ${result.hole}`}
                       value={team ? `${team.label} · ${won} ${won === 1 ? 'skin' : 'skins'}` : 'Tie'}
                       last={i === view.skinsResults.length - 1}

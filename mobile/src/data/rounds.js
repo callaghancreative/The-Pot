@@ -86,11 +86,16 @@ export function useLiveRound(roundCode) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  // When the fetch behind the data on screen started, so the host screen
+  // knows which background saves that data already includes.
+  const [fetchedAt, setFetchedAt] = useState(0)
+  const latestStart = useRef(0)
   const reloadTimer = useRef(null)
   const knownIds = useRef(new Set())
 
   const load = useCallback(async ({ quiet } = {}) => {
     if (!quiet) setRefreshing(true)
+    const startedAt = Date.now()
     try {
       const fresh = await fetchRoundByCode(roundCode)
       if (!fresh) {
@@ -98,11 +103,15 @@ export function useLiveRound(roundCode) {
         return
       }
       const freshResults = await fetchRoundResults(fresh)
+      // A slower, older fetch must not replace newer data.
+      if (startedAt < latestStart.current) return
+      latestStart.current = startedAt
       knownIds.current = new Set(
         ['wolf', 'skins', 'poker', 'matchplay'].flatMap(type => freshResults[type].map(row => row.id))
       )
       setRound(fresh)
       setResults(freshResults)
+      setFetchedAt(startedAt)
       setError('')
     } catch (err) {
       setError(err.message || 'Could not load the round.')
@@ -160,5 +169,5 @@ export function useLiveRound(roundCode) {
     }
   }, [round?.id, scheduleReload, onDelete])
 
-  return { round, results, error, loading, refreshing, refresh: () => load(), reload: () => load({ quiet: true }) }
+  return { round, results, fetchedAt, error, loading, refreshing, refresh: () => load(), reload: () => load({ quiet: true }) }
 }

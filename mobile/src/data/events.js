@@ -200,11 +200,17 @@ export async function saveEventHole({ event, group, side, hole, par, scores, wol
     if (error && error.code !== '23505') throw error
   }
 
-  const { error: scoresError } = await supabase.from('event_hole_scores').upsert(
+  // Everything below is worked out on the phone first, then sent at once (one
+  // round trip instead of one per table), so saving is quick on weak signal.
+  const writes = []
+  const send = async query => {
+    const { error } = await query
+    if (error) throw error
+  }
+  writes.push(send(supabase.from('event_hole_scores').upsert(
     scoreRows.map(({ player, score }) => ({ event_id: event.id, group_id: group.id, event_player_id: player.id, hole_number: hole, score })),
     { onConflict: 'event_player_id,hole_number' }
-  )
-  if (scoresError) throw scoresError
+  )))
 
   if (side?.round && side.round.games.length) {
     const sideRound = side.round
@@ -232,7 +238,7 @@ export async function saveEventHole({ event, group, side, hole, par, scores, wol
     const types = new Set(sideRound.games.map(game => game.game_type))
     for (const [type, table, rows] of [['wolf', 'wolf_results', write.wolfRow], ['skins', 'skins_results', write.skinsRow], ['poker', 'poker_results', write.pokerRows]]) {
       if (!types.has(type)) continue
-      await writeHoleRows(table, sideRound.id, hole, rows)
+      writes.push(writeHoleRows(table, sideRound.id, hole, rows))
     }
   }
 
@@ -240,14 +246,14 @@ export async function saveEventHole({ event, group, side, hole, par, scores, wol
   const next = hole >= 18 ? 18 : hole + 1
   const furthest = Math.max(progress, next)
   const completed = group.status === 'completed' || hole >= 18
-  const { error: groupError } = await supabase
+  writes.push(send(supabase
     .from('event_groups')
     .update({ current_hole: furthest, status: completed ? 'completed' : 'active' })
-    .eq('id', group.id)
-  if (groupError) throw groupError
+    .eq('id', group.id)))
   if (side?.round) {
-    await supabase.from('rounds').update({ current_hole: furthest, status: completed ? 'completed' : 'active' }).eq('id', side.round.id)
+    writes.push(supabase.from('rounds').update({ current_hole: furthest, status: completed ? 'completed' : 'active' }).eq('id', side.round.id).then(() => {}, () => {}))
   }
+  await Promise.all(writes)
 
   const editingEarlier = hole < progress
   return { finished: completed && !editingEarlier && hole >= 18, nextHole: editingEarlier ? progress : next }

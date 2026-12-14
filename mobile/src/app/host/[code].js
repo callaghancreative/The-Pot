@@ -9,15 +9,17 @@ import { Choice, FadeIn, Loading, PressScale, SlideIn } from '../../components/M
 import { Segmented, Stepper } from '../../components/controls'
 import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
-import { clearHostedRound, editHole, saveHole, setHostedRound, undoLastHole } from '../../data/host'
+import { clearHostedRound, setHostedRound } from '../../data/host'
+import { useHoleQueue } from '../../data/holeQueue'
 import { buildRoundView } from '../../lib/roundView'
-import { OfflineBanner, describeSaveError, useOnline, useRetryWhenOnline } from '../../lib/network'
+import { OfflineBanner, SyncStatus, useOnline } from '../../lib/network'
 import { ResultsCard, resultsText } from '../../components/ResultsCard'
 import { shareViewAsImage } from '../../lib/shareImage'
 import { haptic } from '../../lib/haptics'
 import { colors, fonts, minTouch, radius, space } from '../../lib/theme'
 import { buildHoleSequence, getScheduledWolf, getSkinsTeams, makePokerSelections } from '../../../../shared/scoring.js'
 import { readRoundHole, savedHoleInputs, togglePokerFlag } from '../../../../shared/hole.js'
+import { planHoleEdit, planHoleSave, planUndo } from '../../../../shared/holeSync.js'
 
 const POKER_FLAGS = [
   { key: 'onePutt', label: '1-putt', detail: '+1 card' },
@@ -40,7 +42,7 @@ function scoreName(score, par) {
 // One line on what a saved hole did, for the confirmation toast.
 function holeSummary(round, write, hole, edited) {
   const name = id => round.players.find(p => p.id === id)?.name
-  const parts = [edited ? `Hole ${hole} updated` : `Hole ${hole} saved`]
+  const parts = [edited ? `Hole ${hole} updated` : `Hole ${hole} locked`]
   if (write?.wolfRow) {
     const wolf = name(write.wolfRow.wolf_player_id)
     if (write.wolfRow.result === 'win') parts.push(`${wolf} won the wolf`)
@@ -62,7 +64,13 @@ export default function HostRound() {
   useKeepAwake()
   const { code, created } = useLocalSearchParams()
   const roundCode = String(code || '').toUpperCase()
-  const { round, results, error: loadError, loading, refreshing, refresh, reload } = useLiveRound(roundCode)
+  const live = useLiveRound(roundCode)
+  const { error: loadError, loading, refreshing, refresh, reload } = live
+  const online = useOnline()
+  // Locked holes show at once and save in the background; `round` and
+  // `results` are the saved round with any not-yet-sent holes laid over it.
+  const queue = useHoleQueue({ round: live.round, results: live.results, fetchedAt: live.fetchedAt, online, onSynced: reload })
+  const { round, results } = queue
   const view = useMemo(() => (round && results ? buildRoundView(round, results) : null), [round, results])
   const cardRef = useRef(null)
   const scrollRef = useRef(null)
@@ -83,13 +91,11 @@ export default function HostRound() {
   const [wolfId, setWolfId] = useState('')
   const [partnerId, setPartnerId] = useState('')
   const [poker, setPoker] = useState({})
-  const [saving, setSaving] = useState(false)
-  const savingRef = useRef(false)
+  const lastLockAt = useRef(0)
+  const [showdownWaiting, setShowdownWaiting] = useState(false)
   const [error, setError] = useState('')
   const [showStandings, setShowStandings] = useState(false)
   const [bannerClosed, setBannerClosed] = useState(false)
-  const online = useOnline()
-  const retry = useRetryWhenOnline(online)
 
   // Fresh inputs whenever a different hole is on screen: a saved hole shows
   // exactly what was entered, the next hole starts at par with the scheduled wolf.
@@ -126,10 +132,16 @@ export default function HostRound() {
   }, [holeKey])
 
   useEffect(() => {
+    if (!showdownWaiting || queue.pendingCount || !round) return
+    setShowdownWaiting(false)
+    router.push(`/showdown/${round.round_code}?host=1`)
+  }, [showdownWaiting, queue.pendingCount, round])
+
+  useEffect(() => {
     if (round) setHostedRound({ roundId: round.id, roundCode: round.round_code })
   }, [round?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (loading) {
+  if (loading || (live.round && !queue.ready)) {
     return (
       <Screen backLabel="Home">
         <Loading label={`Loading round ${roundCode}`} />
@@ -150,41 +162,31 @@ export default function HostRound() {
 
   const inputs = { holeScores: scores, holePar: par, wolfPlayerId: wolfId, partnerPlayerId: partnerId, pokerSelections: poker }
 
-  async function lockHole({ fromQueue = false } = {}) {
-    // A second tap before the button shows as busy must not start a second save.
-    if (savingRef.current) return
+  function lockHole() {
+    // The next hole opens straight away, so a quick second tap would land on
+    // it and lock it at par. Ignore taps for a moment after a lock.
+    const now = Date.now()
+    if (now - lastLockAt.current < 900) return
     setError('')
-    // The queued save is replayed once the phone is back online; this
-    // closure's `online` is still the old offline value, so skip the check.
-    if (!online && !fromQueue) {
-      haptic.warn()
-      retry.queue(() => lockHole({ fromQueue: true }))
+    const plan = editing
+      ? planHoleEdit({ round, results, editIndex: holeIndex, playedCount, inputs })
+      : planHoleSave({ round, results, holeIndex, inputs })
+    if (plan.error) {
+      haptic.error()
+      setError(plan.error)
       return
     }
-    savingRef.current = true
-    setSaving(true)
-    try {
-      if (editing) {
-        const outcome = await editHole({ round, results, editIndex: holeIndex, playedCount, inputs })
-        haptic.confirm()
-        await reload()
-        setViewIndex(null)
-        showToast(holeSummary(round, outcome.write, outcome.hole, true))
-      } else {
-        const outcome = await saveHole({ round, results, holeIndex, inputs })
-        if (outcome.finished) haptic.win()
-        else haptic.confirm()
-        await reload()
-        showToast(outcome.finished ? 'Round finished' : holeSummary(round, outcome.write, outcome.hole, false))
-        // The finished view (standings and the showdown) starts at the top.
-        if (outcome.finished) scrollRef.current?.scrollTo({ y: 0, animated: true })
-      }
-    } catch (err) {
-      haptic.error()
-      setError(describeSaveError(err))
-    } finally {
-      savingRef.current = false
-      setSaving(false)
+    lastLockAt.current = now
+    queue.enqueue(plan.op)
+    if (plan.finished) haptic.win()
+    else haptic.confirm()
+    if (editing) {
+      setViewIndex(null)
+      showToast(holeSummary(round, plan.write, plan.hole, true))
+    } else {
+      showToast(plan.finished ? 'Round finished' : holeSummary(round, plan.write, plan.hole, false))
+      // The finished view (standings and the showdown) starts at the top.
+      if (plan.finished) scrollRef.current?.scrollTo({ y: 0, animated: true })
     }
   }
 
@@ -197,24 +199,46 @@ export default function HostRound() {
       {
         text: 'Undo',
         style: 'destructive',
-        onPress: async () => {
-          setSaving(true)
-          try {
-            await undoLastHole({ round, holeIndex: playedCount })
-            setViewIndex(null)
-            await reload()
-          } catch (err) {
-            haptic.error()
-            setError(err.message || 'Could not undo the last hole.')
-          } finally {
-            setSaving(false)
+        onPress: () => {
+          const plan = planUndo({ round, playedCount })
+          if (plan.error) {
+            setError(plan.error)
+            return
           }
+          queue.enqueue(plan.op)
+          setViewIndex(null)
         }
       }
     ])
   }
 
+  // The showdown screen reads the round from the server, so hole 18 has to
+  // be saved first. If it's still on its way, open the showdown once it lands.
+  function openShowdown() {
+    if (!queue.pendingCount) {
+      router.push(`/showdown/${round.round_code}?host=1`)
+      return
+    }
+    haptic.warn()
+    if (!online) {
+      Alert.alert('No signal', 'The last holes are kept on this phone. The showdown opens once they’ve saved, so the group can watch along.')
+      return
+    }
+    setShowdownWaiting(true)
+    showToast('Saving the last hole, then the showdown opens…')
+  }
+
   function leave() {
+    if (queue.pendingCount) {
+      haptic.warn()
+      Alert.alert(
+        'Still saving',
+        online
+          ? 'Some holes are still being sent. Stay on this screen for a moment so the group sees every hole.'
+          : 'No signal, so some holes are only on this phone. Stay on this screen until you’re back in range and they’ve saved.'
+      )
+      return
+    }
     Alert.alert('Leave this round?', 'The round stays saved, but this phone will stop reopening it.', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -250,6 +274,7 @@ export default function HostRound() {
         <Body muted style={styles.small}>
           {!onHole ? '18 holes scored' : editing ? 'Editing a saved hole' : `${holeIndex + 1} of 18`}
         </Body>
+        <SyncStatus status={queue.status} online={online} holes={queue.unsentHoles} onRetry={queue.retryNow} />
       </View>
       <NavButton direction="next" disabled={holeIndex >= playedCount || (view.isComplete && holeIndex >= 18)} onPress={() => goToHole(holeIndex + 1)} />
     </View>
@@ -277,8 +302,6 @@ export default function HostRound() {
               <Button
                 title={saveTitle}
                 onPress={() => lockHole()}
-                loading={saving}
-                feedback="press"
                 style={styles.footerLock}
                 accessibilityHint={editing ? 'Saves the changes and re-scores the holes after it' : 'Saves these scores and moves to the next hole'}
               />
@@ -301,7 +324,7 @@ export default function HostRound() {
         </View>
       )}
 
-      <OfflineBanner online={online} waiting={retry.waiting} />
+      <OfflineBanner online={online} waiting={queue.pendingCount > 0} holes={queue.unsentHoles} />
       {holeNav}
 
       {onHole && (
@@ -408,7 +431,7 @@ export default function HostRound() {
 
       {!onHole && (
         <FadeIn style={styles.slide}>
-          <RoundScoreboard round={round} view={view} onOpenShowdown={() => router.push(`/showdown/${round.round_code}?host=1`)} />
+          <RoundScoreboard round={round} view={view} onOpenShowdown={openShowdown} />
           {view.pokerRevealComplete && (
             <>
               <SectionTitle title="Share the results" />
@@ -425,7 +448,7 @@ export default function HostRound() {
         </FadeIn>
       )}
 
-      {!editing && playedCount > 0 && <Button title="Undo Last Hole" variant="ghost" onPress={confirmUndo} disabled={saving} />}
+      {!editing && playedCount > 0 && <Button title="Undo Last Hole" variant="ghost" onPress={confirmUndo} />}
       {!editing && <Button title={view.isComplete ? 'Done' : 'Leave Round'} variant="ghost" onPress={leave} />}
       <Button title="Share Round Code" variant="ghost" onPress={shareRound} />
 
