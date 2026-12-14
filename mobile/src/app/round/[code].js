@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
 import { roundLink, shareLink } from '../../lib/shareLink'
-import { Body, Button, ErrorText, Eyebrow, Heading, Pill, Screen, SectionTitle } from '../../components/ui'
+import { Body, Button, ErrorText, Eyebrow, Heading, Pill, Screen, SectionTitle, goHome } from '../../components/ui'
+import { FadeIn, Loading, LiveDot } from '../../components/Motion'
 import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
 import { buildRoundView } from '../../lib/roundView'
@@ -24,7 +25,7 @@ export default function LiveRound() {
   if (loading) {
     return (
       <Screen>
-        <Body muted>Loading round {roundCode}…</Body>
+        <Loading label={`Loading round ${roundCode}`} />
       </Screen>
     )
   }
@@ -40,13 +41,14 @@ export default function LiveRound() {
 
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
+      <FadeIn style={styles.content}>
       <View style={styles.topbar}>
         <View style={{ flex: 1 }}>
           <Eyebrow>LIVE · {round.round_code}</Eyebrow>
           <Heading accessibilityLiveRegion="polite">{view.isComplete ? 'Finished' : `Hole ${round.current_hole}`}</Heading>
         </View>
         <View style={styles.liveBadge} accessibilityLabel="Live, updates automatically">
-          <View style={styles.liveDot} />
+          <LiveDot style={styles.liveDot} />
           <Text style={styles.liveText}>LIVE</Text>
         </View>
       </View>
@@ -89,8 +91,9 @@ export default function LiveRound() {
           shareLink(roundLink(round.round_code), 'THE POT live leaderboard')
         }
       />
-      <Button title="Leave Round" variant="ghost" onPress={() => router.replace('/')} />
+      <Button title="Leave Round" variant="ghost" onPress={goHome} />
       <Body muted style={{ textAlign: 'center', fontSize: 13 }}>Live view · Pull down to refresh</Body>
+      </FadeIn>
     </Screen>
   )
 }
@@ -101,17 +104,19 @@ function useLiveHaptics(round, view) {
   const last = useRef(null)
   useEffect(() => {
     if (!round || !view) return
-    const snapshot = { holes: view.holesScored, reveal: view.pokerRevealStep, complete: view.isComplete }
+    const snapshot = { holes: view.holesScored, complete: view.isComplete, revealed: Boolean(view.pokerRevealComplete) }
     const prev = last.current
     last.current = snapshot
     if (!prev) return
-    if (snapshot.complete && !prev.complete) haptic.win()
-    else if (snapshot.reveal > prev.reveal) haptic.flip()
+    // Flipped poker cards tick on their own as they land (see PokerCard).
+    if (snapshot.revealed && !prev.revealed) haptic.win()
+    else if (snapshot.complete && !prev.complete) haptic.win()
     else if (snapshot.holes !== prev.holes) haptic.confirm()
   }, [round, view])
 }
 
 const styles = StyleSheet.create({
+  content: { gap: space.md },
   topbar: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   liveBadge: {
     flexDirection: 'row',

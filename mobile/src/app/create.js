@@ -85,7 +85,7 @@ export default function CreateRound() {
       footer={
         <View style={{ gap: space.sm }}>
           <ErrorText>{error}</ErrorText>
-          <Button title="Create Round" onPress={submit} loading={loading} feedback="confirm" />
+          <Button title="Create Round" onPress={submit} loading={loading} feedback="press" />
         </View>
       }
     >

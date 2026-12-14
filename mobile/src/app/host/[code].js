@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { router, useLocalSearchParams } from 'expo-router'
+import { useLocalSearchParams } from 'expo-router'
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { roundLink, shareLink } from '../../lib/shareLink'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useKeepAwake } from 'expo-keep-awake'
-import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle, useToast } from '../../components/ui'
+import { Body, Button, Card, ErrorText, Eyebrow, Heading, Screen, SectionTitle, goHome, useToast } from '../../components/ui'
+import { Choice, FadeIn, Loading, PressScale, SlideIn } from '../../components/Motion'
 import { Segmented, Stepper } from '../../components/controls'
 import { RoundScoreboard, WolfBanner } from '../../components/RoundScoreboard'
 import { useLiveRound } from '../../data/rounds'
@@ -93,6 +94,20 @@ export default function HostRound() {
   // Fresh inputs whenever a different hole is on screen: a saved hole shows
   // exactly what was entered, the next hole starts at par with the scheduled wolf.
   const holeKey = round ? `${round.id}-${holeIndex}-${playedCount}` : ''
+  // Which way the hole card slides in: forward from the right, back from the left.
+  const lastHole = useRef(holeIndex)
+  const slideDirection = useRef(1)
+  if (lastHole.current !== holeIndex) {
+    slideDirection.current = holeIndex > lastHole.current ? 1 : -1
+    lastHole.current = holeIndex
+  }
+  // Hole 18 locked: the round is finished, so celebrate when the poker winner shows.
+  const revealDone = view ? Boolean(view.pokerRevealComplete) : null
+  const wasRevealDone = useRef(null)
+  useEffect(() => {
+    if (revealDone === true && wasRevealDone.current === false) haptic.win()
+    wasRevealDone.current = revealDone
+  }, [revealDone])
   useEffect(() => {
     if (!round || !results || !onHole) return
     if (editing) {
@@ -123,7 +138,7 @@ export default function HostRound() {
   if (loading) {
     return (
       <Screen backLabel="Home">
-        <Body muted>Loading round {roundCode}…</Body>
+        <Loading label={`Loading round ${roundCode}`} />
       </Screen>
     )
   }
@@ -131,7 +146,7 @@ export default function HostRound() {
     return (
       <Screen backLabel="Home">
         <ErrorText>{loadError || 'Round not found.'}</ErrorText>
-        <Button title="Home" variant="secondary" onPress={() => router.replace('/')} />
+        <Button title="Home" variant="secondary" onPress={goHome} />
       </Screen>
     )
   }
@@ -168,7 +183,6 @@ export default function HostRound() {
         await reload()
         showToast(outcome.finished ? 'Round finished' : holeSummary(round, outcome.write, outcome.hole, false))
       }
-      scrollRef.current?.scrollTo({ y: 0, animated: true })
     } catch (err) {
       haptic.error()
       setError(describeSaveError(err))
@@ -208,7 +222,6 @@ export default function HostRound() {
     setSaving(true)
     try {
       await revealNextPokerHand(round)
-      haptic.flip()
       await reload()
     } catch (err) {
       haptic.error()
@@ -226,7 +239,7 @@ export default function HostRound() {
         style: 'destructive',
         onPress: async () => {
           await clearHostedRound()
-          router.replace('/')
+          goHome()
         }
       }
     ])
@@ -236,6 +249,8 @@ export default function HostRound() {
     haptic.tap()
     setViewIndex(index >= playedCount ? null : index)
   }
+  const swipeHole = way => goToHole(holeIndex + (way === 'next' ? 1 : -1))
+  const canSwipeHole = way => (way === 'next' ? holeIndex < playedCount : holeIndex > 0)
 
   const others = round.players.filter(p => p.id !== wolfId)
   const isLastSpotlight = view.pokerSpotlightIndex >= round.players.length - 1 && view.pokerSpotlightFlipped
@@ -281,7 +296,7 @@ export default function HostRound() {
                 title={saveTitle}
                 onPress={() => lockHole()}
                 loading={saving}
-                feedback="none"
+                feedback="press"
                 style={styles.footerLock}
                 accessibilityHint={editing ? 'Saves the changes and re-scores the holes after it' : 'Saves these scores and moves to the next hole'}
               />
@@ -308,7 +323,7 @@ export default function HostRound() {
       {holeNav}
 
       {onHole && (
-        <>
+        <SlideIn slideKey={holeIndex} direction={slideDirection.current} onSwipe={swipeHole} canSwipe={canSwipeHole} style={styles.slide}>
           {!editing && <WolfBanner view={{ ...view, currentWolf: round.players.find(p => p.id === wolfId) || view.currentWolf }} />}
           {editing && view.hasPoker && (
             <Body muted style={styles.small}>Saving changes re-scores every hole after this one, and may change the poker cards dealt after it.</Body>
@@ -380,8 +395,9 @@ export default function HostRound() {
                       {POKER_FLAGS.map(flag => {
                         const selected = Boolean(poker[player.id]?.[flag.key])
                         return (
-                          <Pressable
+                          <Choice
                             key={flag.key}
+                            selected={selected}
                             onPress={() => {
                               haptic.tap()
                               setPoker(current => ({ ...current, [player.id]: togglePokerFlag(current[player.id], flag.key) }))
@@ -389,12 +405,13 @@ export default function HostRound() {
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: selected }}
                             accessibilityLabel={`${player.name} ${flag.label}, ${flag.detail}`}
-                            style={({ pressed }) => [styles.flag, selected && styles.flagOn, pressed && { opacity: 0.8 }]}
-                          >
-                            <Text style={[styles.flagText, selected && styles.flagTextOn]} numberOfLines={1} adjustsFontSizeToFit>
-                              {flag.label}
-                            </Text>
-                          </Pressable>
+                            style={styles.flag}
+                            label={flag.label}
+                            textStyle={styles.flagText}
+                            selectedTextStyle={styles.flagTextOn}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                          />
                         )
                       })}
                     </View>
@@ -404,11 +421,11 @@ export default function HostRound() {
             </>
           )}
 
-        </>
+        </SlideIn>
       )}
 
       {!onHole && (
-        <>
+        <FadeIn style={styles.slide}>
           <RoundScoreboard
             round={round}
             view={view}
@@ -417,7 +434,7 @@ export default function HostRound() {
                 title={view.pokerSpotlightFlipped ? (isLastSpotlight ? 'Announce the Winner' : 'Next Player') : 'Flip Cards'}
                 onPress={revealNext}
                 loading={saving}
-                feedback="none"
+                feedback="press"
               />
             }
           />
@@ -434,7 +451,7 @@ export default function HostRound() {
           )}
           <ErrorText>{error}</ErrorText>
           <Body muted style={[styles.small, { textAlign: 'center' }]}>Spotted a mistake? Use the ‹ arrow to go back and fix any hole.</Body>
-        </>
+        </FadeIn>
       )}
 
       {!editing && playedCount > 0 && <Button title="Undo Last Hole" variant="ghost" onPress={confirmUndo} disabled={saving} />}
@@ -459,22 +476,25 @@ export default function HostRound() {
 function NavButton({ direction, disabled, onPress }) {
   const previous = direction === 'previous'
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={previous ? 'Previous hole' : 'Next hole'}
       accessibilityState={{ disabled: Boolean(disabled) }}
       hitSlop={6}
-      style={({ pressed }) => [styles.navButton, disabled && styles.navDisabled, pressed && { opacity: 0.75 }]}
+      scaleTo={0.9}
+      restingOpacity={disabled ? 0.3 : 1}
+      style={styles.navButton}
     >
       <Text style={styles.navText}>{previous ? '‹' : '›'}</Text>
-    </Pressable>
+    </PressScale>
   )
 }
 
 const styles = StyleSheet.create({
   small: { fontSize: 13 },
+  slide: { gap: space.md },
   holeNav: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   holeTitle: { flex: 1, alignItems: 'center', gap: 2 },
   navButton: {

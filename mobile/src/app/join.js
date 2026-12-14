@@ -53,7 +53,7 @@ export default function JoinRound() {
         style={{ fontSize: 32, letterSpacing: 12, textAlign: 'center' }}
       />
       <ErrorText>{error}</ErrorText>
-      <Button title="Join Round" onPress={join} loading={loading} />
+      <Button title="Join Round" onPress={join} loading={loading} feedback="press" />
     </Screen>
   )
 }

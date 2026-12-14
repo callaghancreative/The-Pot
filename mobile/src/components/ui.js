@@ -3,8 +3,8 @@ import { router } from 'expo-router'
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Animated,
   Image,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -15,6 +15,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { colors, fonts, minTouch, radius, space } from '../lib/theme'
 import { haptic } from '../lib/haptics'
+import { duration, ease } from '../lib/motion'
+import { Choice, PressScale, RollingText, Toast, useChangeGlow } from './Motion'
 
 // Every screen but Home gets a back button at the top left. `toast` shows a
 // short confirmation above the footer (see useToast).
@@ -38,13 +40,7 @@ export const Screen = forwardRef(function Screen(
         {logo && <Logo size={logo} />}
         {children}
       </ScrollView>
-      {toast ? (
-        <View style={styles.toastWrap} pointerEvents="none">
-          <View style={styles.toast}>
-            <Text style={styles.toastText}>{toast}</Text>
-          </View>
-        </View>
-      ) : null}
+      <Toast text={toast} />
       {footer ? <View style={styles.footer}>{footer}</View> : null}
     </SafeAreaView>
   )
@@ -55,22 +51,26 @@ export function goBack() {
   else router.replace('/')
 }
 
+// Home always slides back in from the left: pop to it when it is underneath,
+// otherwise (opened from a link) swap to it.
+export function goHome() {
+  if (router.canDismiss()) router.dismissTo('/')
+  else router.replace('/')
+}
+
 function BackBar({ onBack, label }) {
   return (
     <View style={styles.backBar}>
-      <Pressable
-        onPress={() => {
-          haptic.tap()
-          ;(onBack || goBack)()
-        }}
+      <PressScale
+        onPress={() => (onBack || goBack)()}
         accessibilityRole="button"
         accessibilityLabel={label}
         hitSlop={8}
-        style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+        style={styles.backButton}
       >
         <Text style={styles.backChevron}>‹</Text>
         <Text style={styles.backText}>{label}</Text>
-      </Pressable>
+      </PressScale>
     </View>
   )
 }
@@ -131,10 +131,17 @@ export function Body({ children, muted, style, ...rest }) {
   )
 }
 
-export function Button({ title, onPress, variant = 'primary', disabled, loading, accessibilityHint, style, feedback = 'press' }) {
+// `feedback` is the haptic on tap. Default none: navigation stays silent.
+// Actions that change something pass feedback="press" and buzz again when
+// the change lands. While `loading`, the label cross-fades to a spinner.
+export function Button({ title, onPress, variant = 'primary', disabled, loading, accessibilityHint, style, feedback = 'none' }) {
   const isDisabled = disabled || loading
+  const busy = useRef(new Animated.Value(loading ? 1 : 0)).current
+  useEffect(() => {
+    Animated.timing(busy, { toValue: loading ? 1 : 0, duration: duration.tap, easing: ease.out, useNativeDriver: true }).start()
+  }, [loading, busy])
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityHint={accessibilityHint}
@@ -144,31 +151,30 @@ export function Button({ title, onPress, variant = 'primary', disabled, loading,
         haptic[feedback]?.()
         onPress?.()
       }}
-      style={({ pressed }) => [
+      restingOpacity={disabled ? 0.45 : 1}
+      style={[
         styles.button,
         variant === 'primary' && styles.buttonPrimary,
         variant === 'secondary' && styles.buttonSecondary,
         variant === 'ghost' && styles.buttonGhost,
         variant === 'danger' && styles.buttonDanger,
-        pressed && styles.pressed,
-        isDisabled && styles.disabled,
         style
       ]}
     >
-      {loading ? (
-        <ActivityIndicator color={variant === 'primary' ? colors.forest : colors.gold} />
-      ) : (
-        <Text
-          style={[
-            styles.buttonText,
-            variant === 'primary' ? styles.buttonTextPrimary : styles.buttonTextSecondary,
-            variant === 'danger' && styles.buttonTextDanger
-          ]}
-        >
-          {title}
-        </Text>
-      )}
-    </Pressable>
+      <Animated.Text
+        style={[
+          styles.buttonText,
+          variant === 'primary' ? styles.buttonTextPrimary : styles.buttonTextSecondary,
+          variant === 'danger' && styles.buttonTextDanger,
+          { opacity: busy.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }
+        ]}
+      >
+        {title}
+      </Animated.Text>
+      <Animated.View pointerEvents="none" style={[styles.buttonSpinner, { opacity: busy }]}>
+        {loading ? <ActivityIndicator color={variant === 'primary' ? colors.forest : colors.gold} /> : null}
+      </Animated.View>
+    </PressScale>
   )
 }
 
@@ -188,18 +194,22 @@ export function SectionTitle({ title, detail }) {
 // One label/value line in a scoreboard. accessibilityLabel lets a row be read
 // as one sentence by VoiceOver/TalkBack instead of separate fragments.
 export function Row({ label, note, value, accessibilityLabel, highlight, last, rank }) {
+  // A value that changes (a new hole scored) counts to its new number and
+  // glows gold for a moment, so the eye catches what moved.
+  const glow = useChangeGlow(value)
   return (
     <View
       style={[styles.row, last && styles.rowLast]}
       accessible
       accessibilityLabel={(rank ? `${rank}, ` : '') + (accessibilityLabel || [label, note, value].filter(Boolean).join(', '))}
     >
+      <Animated.View pointerEvents="none" style={[styles.rowGlow, { opacity: glow }]} />
       {rank ? <Text style={styles.rowRank}>{rank}</Text> : null}
       <View style={styles.rowLabelWrap}>
         <Text style={styles.rowLabel}>{label}</Text>
         {note ? <Text style={styles.rowNote}>{note}</Text> : null}
       </View>
-      <Text style={[styles.rowValue, highlight && styles.rowValueHighlight]}>{value}</Text>
+      <RollingText value={value} style={[styles.rowValue, highlight && styles.rowValueHighlight]} />
     </View>
   )
 }
@@ -232,10 +242,16 @@ export function ErrorText({ children }) {
 }
 
 export function Pill({ children, selected, onPress, accessibilityLabel }) {
-  const content = <Text style={[styles.pillText, selected && styles.pillTextSelected]}>{children}</Text>
-  if (!onPress) return <View style={styles.pill}>{content}</View>
+  if (!onPress) {
+    return (
+      <View style={styles.pill}>
+        <Text style={[styles.pillText, selected && styles.pillTextSelected]}>{children}</Text>
+      </View>
+    )
+  }
   return (
-    <Pressable
+    <Choice
+      selected={selected}
       onPress={() => {
         haptic.tap()
         onPress()
@@ -243,10 +259,11 @@ export function Pill({ children, selected, onPress, accessibilityLabel }) {
       accessibilityRole="checkbox"
       accessibilityState={{ checked: Boolean(selected) }}
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [styles.pill, styles.pillPressable, selected && styles.pillSelected, pressed && styles.pressed]}
-    >
-      {content}
-    </Pressable>
+      style={[styles.pill, styles.pillPressable]}
+      label={children}
+      textStyle={styles.pillText}
+      selectedTextStyle={styles.pillTextSelected}
+    />
   )
 }
 
@@ -256,9 +273,6 @@ export const styles = StyleSheet.create({
   backButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, minWidth: 44, paddingHorizontal: space.sm, gap: 4 },
   backChevron: { color: colors.gold, fontFamily: fonts.body, fontSize: 34, lineHeight: 36, marginTop: -4 },
   backText: { color: colors.gold, fontFamily: fonts.bodyBold, fontSize: 17 },
-  toastWrap: { position: 'absolute', left: 0, right: 0, top: 56, alignItems: 'center', paddingHorizontal: space.lg },
-  toast: { backgroundColor: colors.cream, borderRadius: radius.lg, paddingHorizontal: space.md, paddingVertical: 12, maxWidth: 420, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
-  toastText: { color: colors.forest, fontFamily: fonts.bodyBold, fontSize: 15, textAlign: 'center' },
   scroll: { padding: space.lg, paddingBottom: 64, gap: space.md },
   footer: { padding: space.md, paddingBottom: space.lg, borderTopWidth: 1, borderTopColor: colors.divider, backgroundColor: colors.forest },
   logoSmall: { width: 120, height: 66, alignSelf: 'center', marginBottom: space.sm },
@@ -283,6 +297,7 @@ export const styles = StyleSheet.create({
   buttonGhost: { backgroundColor: 'transparent', borderColor: 'transparent' },
   buttonDanger: { backgroundColor: colors.dangerTint, borderColor: 'transparent' },
   buttonText: { fontFamily: fonts.bodyBold, fontSize: 17 },
+  buttonSpinner: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   buttonTextPrimary: { color: colors.forest },
   buttonTextSecondary: { color: colors.gold },
   buttonTextDanger: { color: colors.danger },
@@ -311,6 +326,7 @@ export const styles = StyleSheet.create({
     minHeight: minTouch
   },
   rowLast: { borderBottomWidth: 0 },
+  rowGlow: { position: 'absolute', top: 1, bottom: 1, left: -12, right: -12, borderRadius: radius.md, backgroundColor: colors.goldTint },
   rowRank: { width: 22, color: colors.gold, fontFamily: fonts.heading, fontSize: 18 },
   rowLabelWrap: { flex: 1, gap: 2 },
   rowLabel: { color: colors.cream, fontFamily: fonts.bodyBold, fontSize: 16 },
