@@ -1,18 +1,29 @@
 name: iPhone TestFlight build
 
-# Builds the iPhone app in Expo's cloud (no Mac needed) and sends it to
-# TestFlight. Run it from the Actions tab. Needs the EXPO_TOKEN secret, and
-# Apple signing set up once on Expo (see mobile/README.md).
+# Builds the iPhone app in Expo's cloud (no Mac needed). Runs when
+# mobile/store/ios-build-request.txt changes, or from the Actions tab.
+# Needs the EXPO_TOKEN and ASC_API_KEY_P8 repository secrets.
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-99mlkb]
+    paths:
+      - 'mobile/store/ios-build-request.txt'
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       APP_VARIANT: store
+      EXPO_ASC_KEY_ID: V8X9RC3T49
+      EXPO_ASC_ISSUER_ID: 44ca0513-c0b0-4f48-a96d-9292dc7b71b4
+      EXPO_APPLE_TEAM_ID: 7B4BT7BG7M
+      EXPO_APPLE_TEAM_TYPE: INDIVIDUAL
     steps:
       - uses: actions/checkout@v4
 
@@ -24,11 +35,33 @@ jobs:
 
       - name: Install
         working-directory: mobile
-        run: npm ci
+        run: |
+          npm ci
+          pip install pexpect
 
-      - name: Build in Expo's cloud and submit to TestFlight
+      - name: App Store Connect key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: |
+          if [ -z "$ASC_API_KEY_P8" ]; then echo "::error::Add the ASC_API_KEY_P8 repository secret."; exit 1; fi
+          printf '%s\n' "$ASC_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          echo "EXPO_ASC_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+
+      - name: Build in Expo's cloud
         working-directory: mobile
         run: |
-          npx --yes eas-cli@latest build --platform ios --profile production \
-            --non-interactive --no-wait --auto-submit
-          echo "Build started. Follow it at https://expo.dev (Projects > the-pot > Builds)." >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          python3 scripts/eas-ios-build.py 2>&1 | tee "$RUNNER_TEMP/eas-build.log"
+
+      - name: Publish the build log
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LOG="$RUNNER_TEMP/eas-build.log"
+          [ -f "$LOG" ] || echo "No log (failed before the build step)." > "$LOG"
+          sed -i 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$LOG"
+          cp "$LOG" ios-build-log.txt
+          gh release view ios-build-log >/dev/null 2>&1 || \
+            gh release create ios-build-log --prerelease --title "iPhone build log" --notes "Latest iPhone build log." --target "$GITHUB_SHA"
+          gh release upload ios-build-log ios-build-log.txt --clobber
