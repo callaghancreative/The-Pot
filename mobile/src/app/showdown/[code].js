@@ -26,9 +26,17 @@ export default function Showdown() {
   const { code, host } = useLocalSearchParams()
   const isHost = host === '1'
   const roundCode = String(code || '').toUpperCase()
-  const { round, results, error: loadError, loading, reload } = useLiveRound(roundCode)
+  const { round: serverRound, results, error: loadError, loading, reload } = useLiveRound(roundCode)
+  // Taps move the showdown on instantly; the step is saved in the background
+  // (in order) and every other phone catches up through the live updates.
+  const [localStep, setLocalStep] = useState(null)
+  const serverStep = Number(serverRound?.poker_reveal_step) || 0
+  const round = useMemo(
+    () => (serverRound ? { ...serverRound, poker_reveal_step: Math.max(serverStep, localStep ?? 0) } : null),
+    [serverRound, serverStep, localStep]
+  )
   const view = useMemo(() => (round && results ? buildRoundView(round, results) : null), [round, results])
-  const [busy, setBusy] = useState(false)
+  const saveQueue = useRef(Promise.resolve())
   const [error, setError] = useState('')
   // Cards the host has turned by hand for the player in the spotlight.
   const [turned, setTurned] = useState(0)
@@ -59,19 +67,20 @@ export default function Showdown() {
     )
   }
 
-  async function advance() {
-    if (busy) return
-    setBusy(true)
+  function advance() {
+    const from = Number(round.poker_reveal_step) || 0
+    if (from >= view.pokerRevealTotalSteps) return
     setError('')
-    try {
-      await revealNextPokerHand(round)
-      await reload()
-    } catch (err) {
-      haptic.error()
-      setError(err.message || 'Could not move the showdown on. Check your signal and try again.')
-    } finally {
-      setBusy(false)
-    }
+    setLocalStep(from + 1)
+    saveQueue.current = saveQueue.current
+      .then(() => revealNextPokerHand({ ...serverRound, poker_reveal_step: from }))
+      .catch(err => {
+        // Put the showdown back where the saved state is and say why.
+        haptic.error()
+        setLocalStep(null)
+        setError(err.message || 'Could not save that step. Check your signal and try again.')
+        return reload()
+      })
   }
 
   if (view.pokerRevealComplete) return <WinnerStage round={round} view={view} />
@@ -87,13 +96,13 @@ export default function Showdown() {
   // The host turns cards one by one; once all are up, the flip is saved so
   // every phone shows the hand.
   const turnNext = () => {
-    if (!isHost || flippedOnServer || busy) return
+    if (!isHost || flippedOnServer) return
     const next = turned + 1
     setTurned(next)
     if (next >= best.length) advance()
   }
   const turnAll = () => {
-    if (!isHost || flippedOnServer || busy) return
+    if (!isHost || flippedOnServer) return
     setTurned(best.length)
     advance()
   }
@@ -163,15 +172,15 @@ export default function Showdown() {
         <View style={styles.actions}>
           {!flippedOnServer ? (
             best.length ? (
-              <Button title="Turn All Cards" variant="secondary" onPress={turnAll} loading={busy} feedback="press" />
+              <Button title="Turn All Cards" variant="secondary" onPress={turnAll} feedback="press" />
             ) : (
-              <Button title="Next" onPress={advance} loading={busy} feedback="press" />
+              <Button title="Next" onPress={advance} feedback="press" />
             )
           ) : (
             <Button
               title={isLast ? 'Reveal the Winner 🏆' : `Next: ${players[spotlightIndex + 1].name}`}
               onPress={advance}
-              loading={busy}
+             
               feedback="press"
             />
           )}

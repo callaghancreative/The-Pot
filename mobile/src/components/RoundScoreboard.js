@@ -58,7 +58,27 @@ export function RoundScoreboard({ round, view, showdownFooter, onOpenShowdown, s
   return (
     <View style={{ gap: space.sm }}>
       {view.hasPoker && <ShowdownCta round={round} view={view} onOpenShowdown={onOpenShowdown} showdownLabel={showdownLabel} />}
-      {!view.isComplete && <PotSection round={round} view={view} />}
+      {/* Live: the pot first. Finished: the final standings, then who pays
+          whom, then each game's own scores. */}
+      <PotSection round={round} view={view} />
+      {view.isComplete && view.settlementPayments.length > 0 && (view.hasPoker ? view.pokerRevealComplete : true) && (
+        <>
+          <SectionTitle
+            title="Payout Summary"
+            detail={`${view.settlementPayments.length} ${view.settlementPayments.length === 1 ? 'payment' : 'payments'}`}
+          />
+          <Card>
+            {view.settlementPayments.map((payment, i) => (
+              <Row
+                key={`${payment.from.id}-${payment.to.id}-${i}`}
+                label={`${payment.from.name} pays ${payment.to.name}`}
+                value={formatDollars(payment.amount)}
+                last={i === view.settlementPayments.length - 1}
+              />
+            ))}
+          </Card>
+        </>
+      )}
 
       {view.hasWolf && (
         <>
@@ -127,34 +147,12 @@ export function RoundScoreboard({ round, view, showdownFooter, onOpenShowdown, s
 
       {view.hasPoker && <PokerSection round={round} view={view} showdownFooter={showdownFooter} onOpenShowdown={onOpenShowdown} showdownLabel={showdownLabel} />}
 
-      {view.isComplete && <PotSection round={round} view={view} />}
-
       {view.isComplete && (
-        <>
-          <Card style={styles.completeCard}>
-            <Eyebrow>ROUND COMPLETE</Eyebrow>
-            <Heading size="md">That’s a wrap.</Heading>
-            <Body muted style={styles.center}>Settle up between yourselves. THE POT only keeps score and never moves money.</Body>
-          </Card>
-          {view.settlementPayments.length > 0 && (view.hasPoker ? view.pokerRevealComplete : true) && (
-            <>
-              <SectionTitle
-                title="Settle Up"
-                detail={`${view.settlementPayments.length} ${view.settlementPayments.length === 1 ? 'payment' : 'payments'}`}
-              />
-              <Card>
-                {view.settlementPayments.map((payment, i) => (
-                  <Row
-                    key={`${payment.from.id}-${payment.to.id}-${i}`}
-                    label={`${payment.from.name} pays ${payment.to.name}`}
-                    value={formatDollars(payment.amount)}
-                    last={i === view.settlementPayments.length - 1}
-                  />
-                ))}
-              </Card>
-            </>
-          )}
-        </>
+        <Card style={styles.completeCard}>
+          <Eyebrow>ROUND COMPLETE</Eyebrow>
+          <Heading size="md">That’s a wrap.</Heading>
+          <Body muted style={styles.center}>Settle up between yourselves. THE POT only keeps score and never moves money.</Body>
+        </Card>
       )}
     </View>
   )
@@ -182,7 +180,7 @@ function PotSection({ round, view }) {
   if (view.isComplete && pokerHidden) {
     return (
       <>
-        <SectionTitle title="Final Pot" />
+        <SectionTitle title="Final Standings" />
         <Card>
           <Body muted>The final pot shows once the poker showdown is done.</Body>
         </Card>
@@ -191,7 +189,7 @@ function PotSection({ round, view }) {
   }
   return (
     <>
-      <SectionTitle title={view.isComplete ? 'Final Pot' : 'Live Pot'} detail={view.isComplete ? 'Final balance' : pokerHidden ? 'Poker counts after the showdown' : 'Current position'} />
+      <SectionTitle title={view.isComplete ? 'Final Standings' : 'Live Pot'} detail={view.isComplete ? 'Final balance' : pokerHidden ? 'Poker counts after the showdown' : 'Current position'} />
       <Card>
         {ranked(players, p => view.combinedPositions[p.id]?.total).map(({ player, rank, last }) => {
           const pos = view.combinedPositions[player.id] || { wolf: 0, skins: 0, poker: 0, total: 0 }
