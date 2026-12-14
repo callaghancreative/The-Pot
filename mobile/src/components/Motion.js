@@ -8,7 +8,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 const timing = (value, toValue, ms, easing = ease.out, native = true) =>
   Animated.timing(value, { toValue, duration: ms, easing, useNativeDriver: native })
 
-// A Pressable that sinks a little under the finger and springs back on release.
+// A Pressable that sinks a little under the finger and eases back on release.
 // `style` must be a style (not a function); pressed feedback comes from the spring.
 export function PressScale({ style, children, disabled, onPressIn, onPressOut, scaleTo = 0.97, dimTo = 0.86, restingOpacity = 1, ...rest }) {
   const scale = useRef(new Animated.Value(1)).current
@@ -19,8 +19,10 @@ export function PressScale({ style, children, disabled, onPressIn, onPressOut, s
       timing(dim, opacity, 90).start()
       return
     }
+    // Settle back to exactly full size on release: no overshoot, so a wide
+    // button never looks like it grows past its own edges.
     Animated.parallel([
-      Animated.spring(scale, { toValue, useNativeDriver: true, ...config }),
+      toValue === 1 ? timing(scale, 1, 220, ease.out) : Animated.spring(scale, { toValue, useNativeDriver: true, ...config }),
       timing(dim, opacity, toValue === 1 ? 200 : 90)
     ]).start()
   }

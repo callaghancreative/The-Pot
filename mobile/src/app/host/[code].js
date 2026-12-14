@@ -182,6 +182,8 @@ export default function HostRound() {
         else haptic.confirm()
         await reload()
         showToast(outcome.finished ? 'Round finished' : holeSummary(round, outcome.write, outcome.hole, false))
+        // The finished view (standings and the showdown) starts at the top.
+        if (outcome.finished) scrollRef.current?.scrollTo({ y: 0, animated: true })
       }
     } catch (err) {
       haptic.error()
