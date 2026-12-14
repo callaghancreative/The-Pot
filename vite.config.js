@@ -70,8 +70,7 @@ export default defineConfig({
         globPatterns: [
           'assets/**/*.{js,css,woff2}',
           'favicon.svg',
-          'brand/the-pot-logo.png',
-          'brand/pattern-sage-subtle.png'
+          'brand/the-pot-logo.png'
         ],
 
         cleanupOutdatedCaches: true,

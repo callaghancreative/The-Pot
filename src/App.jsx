@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import './ui.css'
 // Latin subset only — the app ships English copy. The bare `400.css`
 // entrypoints pull cyrillic/greek/vietnamese/latin-ext too (~20 extra
 // font files into the precache) for no benefit here.
@@ -8,6 +9,26 @@ import '@fontsource/inter/latin-600.css'
 import '@fontsource/bricolage-grotesque/latin-700.css'
 import { supabase } from './lib/supabase'
 import { dealPokerCards } from './lib/pokerDeck'
+import {
+  Body,
+  Button,
+  Card,
+  ErrorText,
+  Eyebrow,
+  Field,
+  Heading,
+  NavRow,
+  Pill,
+  Row,
+  Screen,
+  SectionTitle,
+  Segmented,
+  Sheet,
+  Stepper,
+  Toggle,
+  money,
+  useToast
+} from './ui'
 
 function makeEventCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -947,30 +968,83 @@ function PokerFlipCard({ card, flipped, delaySeconds = 0 }) {
   )
 }
 
-// The showdown "stage": one player at a time, their cards flipping face up
-// in sequence, their best hand landing right after the last card turns.
+// Splits a hand into the best five cards and the rest ("not used"). With a
+// reshuffled shoe a card can appear twice, so remove one copy per used card.
+function splitBestFive(cards, hand) {
+  const best = hand?.cards?.length ? hand.cards : null
+  if (!best) return { best: cards, unused: [] }
+  const unused = [...cards]
+  best.forEach(card => {
+    const index = unused.indexOf(card)
+    if (index >= 0) unused.splice(index, 1)
+  })
+  return { best, unused }
+}
+
+function PokerMiniCard({ card, faceDown, small }) {
+  if (faceDown) {
+    return <span className={`n-pcard n-pcard--back ${small ? 'n-pcard--small' : ''}`} aria-hidden="true">THE POT</span>
+  }
+  const suit = card.slice(-1)
+  const isRed = suit === 'H' || suit === 'D'
+  const rank = card.slice(0, -1)
+  const symbol = { S: '♠', H: '♥', D: '♦', C: '♣' }[suit] || suit
+  return (
+    <span className={`n-pcard ${isRed ? 'is-red' : ''} ${small ? 'n-pcard--small' : ''}`}>
+      <span className="n-pcard-rank">{rank}</span>
+      <span className="n-pcard-suit">{symbol}</span>
+    </span>
+  )
+}
+
+// A revealed hand: best five face up, any other cards smaller underneath.
+function PokerHandCards({ cards, hand }) {
+  const { best, unused } = splitBestFive(cards, hand)
+  return (
+    <div className="n-pcards" aria-label={`Cards: ${cards.map(formatPokerCard).join(' ')}`}>
+      <div className="n-pcards-row">
+        {best.map((card, index) => (
+          <PokerMiniCard key={`b${index}`} card={card} />
+        ))}
+      </div>
+      {unused.length > 0 && (
+        <div className="n-pcards-row">
+          {unused.map((card, index) => (
+            <PokerMiniCard key={`u${index}`} card={card} small />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PokerFaceDown({ count }) {
+  const shown = Math.min(count, 5)
+  return (
+    <div className="n-pcards-row" aria-label={`${count} cards face down`}>
+      {Array.from({ length: shown }, (_, index) => (
+        <PokerMiniCard key={index} faceDown />
+      ))}
+      {count > shown && <span className="n-pcards-more">+{count - shown}</span>}
+    </div>
+  )
+}
+
+// The showdown "stage": one player at a time, their best five cards flipping
+// face up in sequence, the cards they don't use shown smaller underneath.
 function PokerShowdownStage({ player, cards, hand, flipped, footer }) {
-  const lastCardDelay = cards.length
-    ? (cards.length - 1) * 0.3
-    : 0
+  const { best, unused } = splitBestFive(cards, hand)
+  const lastCardDelay = best.length ? (best.length - 1) * 0.3 : 0
 
   return (
-    <div className="poker-showdown">
-      <p className="poker-showdown-label">
-        {flipped ? 'Revealed' : 'Now Revealing'}
-      </p>
-
-      <h2 className="poker-showdown-name">{player.name}</h2>
+    <div className="n-card n-card--center n-showdown">
+      <Eyebrow>{flipped ? 'REVEALED' : 'SHOWDOWN'}</Eyebrow>
+      <Heading as="h2" size="md">{player.name}</Heading>
 
       <div className="poker-hand-row">
-        {cards.length ? (
-          cards.map((card, index) => (
-            <PokerFlipCard
-              key={index}
-              card={card}
-              flipped={flipped}
-              delaySeconds={index * 0.3}
-            />
+        {best.length ? (
+          best.map((card, index) => (
+            <PokerFlipCard key={index} card={card} flipped={flipped} delaySeconds={index * 0.3} />
           ))
         ) : (
           <div className="poker-card poker-card-empty">
@@ -983,8 +1057,19 @@ function PokerShowdownStage({ player, cards, hand, flipped, footer }) {
         className={flipped ? 'poker-showdown-hand visible' : 'poker-showdown-hand'}
         style={{ transitionDelay: `${lastCardDelay + 0.35}s` }}
       >
-        {hand ? hand.name : 'No hand — no cards dealt'}
+        {hand?.name ? hand.name : cards.length ? `${cards.length} cards — not enough for a hand` : 'No hand — no cards dealt'}
       </p>
+
+      {flipped && unused.length > 0 && (
+        <div className="n-showdown-unused">
+          <span className="n-field-label">NOT USED</span>
+          <div className="n-pcards-row">
+            {unused.map((card, index) => (
+              <PokerMiniCard key={index} card={card} small />
+            ))}
+          </div>
+        </div>
+      )}
 
       {footer}
     </div>
@@ -1106,6 +1191,243 @@ async function ensureAnonymousUser() {
   return data.user
 }
 
+// ---------------------------------------------------------------------------
+// Editing an earlier hole (matches the native app). Saving a changed hole
+// re-scores every hole after it, because Wolf stakes, Skins carryovers, the
+// poker deal and the Matchplay state all depend on the holes before. Built on
+// the same scoring functions saveHole() uses, so a replayed hole is saved
+// exactly as if it had been locked in with those inputs.
+// ---------------------------------------------------------------------------
+
+function readSavedHoleScores(scoreRows, hole) {
+  const rows = (scoreRows || []).filter(row => Number(row.hole) === Number(hole))
+  const scores = {}
+  rows.forEach(row => {
+    scores[row.player_id] = row.score == null ? '' : String(row.score)
+  })
+  const par = rows.find(row => row.par)?.par
+  return { scores, par: par ? Number(par) : 4 }
+}
+
+// What the scorer entered for a saved hole: scores, par, wolf and partner,
+// and the manual poker toggles (score-based ones are worked out again).
+function savedHoleInputs(round, results, hole) {
+  const { scores, par } = readSavedHoleScores(results?.scores, hole)
+  const wolfRow = (results?.wolf || []).find(row => Number(row.hole) === Number(hole))
+  const pokerSelections = {}
+  round.players.forEach(player => {
+    const row = (results?.poker || []).find(
+      result => Number(result.hole) === Number(hole) && result.player_id === player.id
+    )
+    const saved = row ? pokerSelectionFromEvents(getPokerEventsFromResult(row)) : makeEmptyPokerSelection()
+    // Only the manual toggles carry over; the rest come from the score.
+    pokerSelections[player.id] = {
+      ...makeEmptyPokerSelection(),
+      onePutt: Boolean(saved.onePutt),
+      chipIn: Boolean(saved.chipIn),
+      threePutt: Boolean(saved.threePutt),
+      fourPutt: Boolean(saved.fourPutt)
+    }
+  })
+  return {
+    holeScores: scores,
+    holePar: par,
+    wolfPlayerId: wolfRow?.wolf_player_id || '',
+    partnerPlayerId: wolfRow?.partner_player_id || '',
+    pokerSelections
+  }
+}
+
+// The rows saveHole() would write for one hole, given the holes before it.
+function buildHoleWrite({ round, hole, holeScores, holePar, wolfPlayerId, partnerPlayerId, pokerSelections, prior }) {
+  const hasGame = type => round.games.some(game => game.game_type === type)
+  const par = Number(holePar) || 4
+  const otherHoles = rows => (rows || []).filter(row => Number(row.hole) !== Number(hole))
+  const priorWolf = otherHoles(prior?.wolf)
+  const priorSkins = otherHoles(prior?.skins)
+  const priorPoker = otherHoles(prior?.poker)
+  const priorMatchplay = otherHoles(prior?.matchplay)
+
+  const scoreByPlayerId = {}
+  round.players.forEach(player => {
+    const raw = holeScores?.[player.id]
+    scoreByPlayerId[player.id] = raw === '' || raw == null ? par : Number(raw)
+  })
+
+  const bad = round.players.find(player => {
+    const value = scoreByPlayerId[player.id]
+    return !Number.isInteger(value) || value < 1 || value > 20
+  })
+  if (bad) {
+    return { error: 'Enter a score between 1 and 20 for every golfer before saving the hole.' }
+  }
+
+  const write = {
+    scoreRows: round.players.map(player => ({
+      round_id: round.id,
+      player_id: player.id,
+      hole,
+      score: scoreByPlayerId[player.id],
+      par
+    })),
+    wolfRow: null,
+    skinsRow: null,
+    pokerRows: [],
+    matchplayRow: null
+  }
+
+  if (hasGame('wolf')) {
+    const derived = deriveWolfOutcome({ players: round.players, wolfPlayerId, partnerPlayerId, scoreByPlayerId, par })
+    const result = derived?.result ?? 'tie'
+    const scoreType = derived?.scoreType ?? 'normal'
+    const settings = round.games.find(game => game.game_type === 'wolf')?.settings || {}
+    let multiplier = 1
+    if (scoreType === 'birdie') multiplier = Number(settings.birdieMultiplier || 2)
+    if (scoreType === 'eagle') multiplier = Number(settings.eagleMultiplier || 3)
+    let stake = 1
+    for (let i = priorWolf.length - 1; i >= 0; i--) {
+      if (priorWolf[i].result === 'tie') stake += 1
+      else break
+    }
+    write.wolfRow = {
+      round_id: round.id,
+      hole,
+      wolf_player_id: wolfPlayerId,
+      partner_player_id: partnerPlayerId || null,
+      result,
+      stake,
+      score_type: scoreType,
+      multiplier: result === 'tie' ? 1 : multiplier
+    }
+  }
+
+  if (hasGame('skins')) {
+    const settings = getSkinsSettings(round)
+    const winnerId = deriveSkinsWinnerId({
+      players: round.players,
+      mode: settings.mode,
+      teams: getSkinsTeams(round),
+      scoreByPlayerId
+    }) ?? ''
+    const isTeam = settings.mode === 'team'
+    write.skinsRow = {
+      round_id: round.id,
+      hole,
+      winner_player_id: !isTeam && winnerId ? winnerId : null,
+      winner_team: isTeam && winnerId ? winnerId : null,
+      skins_won: winnerId === '' ? 0 : settings.carryovers ? getCurrentSkinsValue(round, priorSkins) : 1
+    }
+  }
+
+  if (hasGame('poker')) {
+    const pokerPlayers = round.players.map(player => {
+      const selection = {
+        ...(pokerSelections?.[player.id] || makeEmptyPokerSelection()),
+        ...nettPokerFlagsFromScore(scoreByPlayerId[player.id], par)
+      }
+      return { player, ...calculatePokerSelection(selection) }
+    })
+    const alreadyDealt = priorPoker.reduce((total, row) => total + Number(row.cards_earned || 0), 0)
+    const { hands } = dealPokerCards(`${round.id}-${round.round_code}`, alreadyDealt, pokerPlayers.map(row => row.cards))
+    write.pokerRows = pokerPlayers.map(({ player, cards, fines, achievements }, index) => ({
+      round_id: round.id,
+      player_id: player.id,
+      hole,
+      cards_earned: cards,
+      fines,
+      achievements: { events: achievements, cards: hands[index] }
+    }))
+  }
+
+  if (hasGame('matchplay') && !priorMatchplay.some(row => row.decided)) {
+    const outcome = deriveMatchplayHole(getMatchplayTeams(round), scoreByPlayerId)
+    if (outcome) {
+      const priorRow = [...priorMatchplay].sort((a, b) => Number(a.hole) - Number(b.hole)).at(-1)
+      const state = nextMatchplayState(priorRow, outcome.holeWinner, priorMatchplay.length)
+      write.matchplayRow = {
+        round_id: round.id,
+        hole,
+        hole_winner: outcome.holeWinner,
+        team_one_score: outcome.teamOneScore,
+        team_two_score: outcome.teamTwoScore,
+        lead_team: state.leadTeam,
+        lead_amount: state.leadAmount,
+        decided: state.decided
+      }
+    }
+  }
+
+  return write
+}
+
+// Re-scores the round from an edited hole to the last one played. Returns one
+// write per hole and the full result rows afterwards.
+function replayFromHole({ round, results, sequence, editIndex, playedCount, inputs }) {
+  const byHole = rows => {
+    const map = new Map()
+    ;(rows || []).forEach(row => {
+      const key = Number(row.hole)
+      if (!map.has(key)) map.set(key, [])
+      map.get(key).push(row)
+    })
+    return map
+  }
+  const saved = {
+    wolf: byHole(results?.wolf),
+    skins: byHole(results?.skins),
+    poker: byHole(results?.poker),
+    matchplay: byHole(results?.matchplay)
+  }
+  const acc = { wolf: [], skins: [], poker: [], matchplay: [] }
+  for (let i = 0; i < editIndex; i++) {
+    const hole = Number(sequence[i])
+    Object.keys(acc).forEach(key => acc[key].push(...(saved[key].get(hole) || [])))
+  }
+  const writes = []
+  for (let i = editIndex; i < playedCount; i++) {
+    const hole = Number(sequence[i])
+    const holeInputs = i === editIndex ? inputs : savedHoleInputs(round, results, hole)
+    const write = buildHoleWrite({ round, hole, prior: { ...acc }, ...holeInputs })
+    if (write.error) return { error: `Hole ${hole}: ${write.error}` }
+    writes.push({ hole, write })
+    if (write.wolfRow) acc.wolf.push(write.wolfRow)
+    if (write.skinsRow) acc.skins.push(write.skinsRow)
+    acc.poker.push(...write.pokerRows)
+    if (write.matchplayRow) acc.matchplay.push(write.matchplayRow)
+  }
+  return { writes, final: acc }
+}
+
+// The short "Hole 4 saved · Sam won the wolf" message after a save.
+function holeSavedSummary(round, write, hole, edited) {
+  const name = id => round.players.find(player => player.id === id)?.name
+  const parts = [edited ? `Hole ${hole} updated` : `Hole ${hole} saved`]
+  if (write?.wolfRow) {
+    const wolf = name(write.wolfRow.wolf_player_id)
+    if (write.wolfRow.result === 'win') parts.push(`${wolf} won the wolf`)
+    else if (write.wolfRow.result === 'loss') parts.push(`${wolf} lost the wolf`)
+    else parts.push('Wolf halved')
+  }
+  if (write?.skinsRow) {
+    const winner = write.skinsRow.winner_player_id
+      ? name(write.skinsRow.winner_player_id)
+      : getSkinsTeams(round).find(team => team.id === write.skinsRow.winner_team)?.label
+    const won = Number(write.skinsRow.skins_won || 0)
+    if (winner && won) parts.push(`${winner} won ${won} ${won === 1 ? 'skin' : 'skins'}`)
+    else parts.push('Skin carries over')
+  }
+  return parts.join(' · ')
+}
+
+const GAME_LABELS = { wolf: 'Wolf', skins: 'Skins', poker: '3-Putt Poker', matchplay: 'Team Matchplay' }
+
+const HOLE_RESULT_KEYS = {
+  wolf_results: 'round_id,hole',
+  skins_results: 'round_id,hole',
+  poker_results: 'round_id,player_id,hole',
+  matchplay_results: 'round_id,hole'
+}
+
 function App() {
   const [screen, setScreen] = useState('home')
 
@@ -1140,6 +1462,13 @@ function App() {
   // Set the moment a hole save starts, before React re-renders the button as
   // disabled, so a double tap can't start a second save of the same hole.
   const holeSaveInFlight = useRef(false)
+  // Scoring screen (matches the native app): which earlier hole is being
+  // edited (null = the next hole to play), the round-code banner shown after
+  // creating a round, the standings sheet and the hole-saved toast.
+  const [editHoleIndex, setEditHoleIndex] = useState(null)
+  const [codeBannerOpen, setCodeBannerOpen] = useState(false)
+  const [standingsOpen, setStandingsOpen] = useState(false)
+  const [toast, showToast] = useToast()
   const [shareStatus, setShareStatus] = useState('')
   const [recoveringHost, setRecoveringHost] = useState(true)
   const [createdRound, setCreatedRound] = useState(null)
@@ -4036,6 +4365,9 @@ function App() {
 
     localStorage.removeItem(HOST_SESSION_KEY)
 
+    setEditHoleIndex(null)
+    setCodeBannerOpen(false)
+    setStandingsOpen(false)
     setActiveRound(null)
     setCreatedRound(null)
     setJoinedRound(null)
@@ -4512,6 +4844,8 @@ function App() {
         scores: mergedRoundScores
       })
 
+      showToast('Round finished')
+
       // The last hole's button reads "Settle the Pot" regardless of which
       // games are on; when Poker's one of them, settling also jumps
       // straight down to its cards.
@@ -4556,6 +4890,15 @@ function App() {
       scores: mergedRoundScores
     })
 
+    showToast(
+      holeSavedSummary(
+        activeRound,
+        { wolfRow: newWolfResult, skinsRow: newSkinsResult },
+        currentHole,
+        false
+      )
+    )
+
     /*
       Reset inputs — back to deriving everything from the next hole's scores
     */
@@ -4580,6 +4923,162 @@ function App() {
   }
 }
 
+  // Opens an earlier hole for editing, or (index >= holes played) goes back
+  // to the next hole to play with fresh inputs.
+  function goToHole(index) {
+    if (!activeRound) return
+    const playedCount = activeRound.holeIndex >= 18 ? 18 : activeRound.holeIndex
+    setError('')
+
+    if (index >= playedCount) {
+      setEditHoleIndex(null)
+      if (playedCount < 18) {
+        const hole = activeRound.holeSequence[playedCount]
+        setWolfPlayerId(getScheduledWolf(activeRound, playedCount, wolfResults)?.id || '')
+        resetHoleInputs(activeRound.players, activeRound.scores, hole)
+      }
+    } else {
+      const hole = activeRound.holeSequence[index]
+      const saved = savedHoleInputs(
+        activeRound,
+        {
+          scores: activeRound.scores,
+          wolf: wolfResults,
+          skins: skinsResults,
+          poker: pokerResults,
+          matchplay: matchplayResults
+        },
+        hole
+      )
+      setEditHoleIndex(index)
+      setHoleScores(saved.holeScores)
+      setHolePar(saved.holePar)
+      setWolfPlayerId(saved.wolfPlayerId || getScheduledWolf(activeRound, index, wolfResults)?.id || '')
+      setPartnerPlayerId(saved.partnerPlayerId)
+      setPokerSelections(saved.pokerSelections)
+    }
+
+    requestAnimationFrame(() => window.scrollTo({ top: 0 }))
+  }
+
+  // Saves the hole being edited and re-scores every hole after it.
+  async function saveEditedHole() {
+    if (!activeRound || editHoleIndex == null || holeSaveInFlight.current) return
+
+    holeSaveInFlight.current = true
+    setError('')
+    setLoading(true)
+
+    try {
+      const playedCount = activeRound.holeIndex >= 18 ? 18 : activeRound.holeIndex
+      const replay = replayFromHole({
+        round: activeRound,
+        results: {
+          scores: activeRound.scores,
+          wolf: wolfResults,
+          skins: skinsResults,
+          poker: pokerResults,
+          matchplay: matchplayResults
+        },
+        sequence: activeRound.holeSequence,
+        editIndex: editHoleIndex,
+        playedCount,
+        inputs: {
+          holeScores,
+          holePar,
+          wolfPlayerId,
+          partnerPlayerId,
+          pokerSelections
+        }
+      })
+
+      if (replay.error) {
+        setError(replay.error)
+        return
+      }
+
+      const edited = replay.writes[0]
+
+      const { data: upsertedScores, error: scoresError } = await supabase
+        .from('round_hole_scores')
+        .upsert(edited.write.scoreRows, { onConflict: 'player_id,hole' })
+        .select()
+
+      if (scoresError) throw scoresError
+
+      const gameTypes = new Set(activeRound.games.map(game => game.game_type))
+      const savedRows = { wolf: [], skins: [], poker: [], matchplay: [] }
+
+      for (const { hole, write } of replay.writes) {
+        for (const [type, table, rows] of [
+          ['wolf', 'wolf_results', write.wolfRow],
+          ['skins', 'skins_results', write.skinsRow],
+          ['poker', 'poker_results', write.pokerRows],
+          ['matchplay', 'matchplay_results', write.matchplayRow]
+        ]) {
+          if (!gameTypes.has(type)) continue
+          const list = rows == null ? [] : Array.isArray(rows) ? rows : [rows]
+
+          if (!list.length) {
+            // No result for this game on this hole any more (e.g. the match
+            // was closed out earlier), so clear any older row.
+            const { error: deleteError } = await supabase
+              .from(table)
+              .delete()
+              .eq('round_id', activeRound.id)
+              .eq('hole', hole)
+            if (deleteError) throw deleteError
+            continue
+          }
+
+          const { data, error: upsertError } = await supabase
+            .from(table)
+            .upsert(list, { onConflict: HOLE_RESULT_KEYS[table] })
+            .select()
+          if (upsertError) throw upsertError
+          savedRows[type].push(...(data || list))
+        }
+      }
+
+      if (activeRound.status === 'completed') {
+        await recordSeasonResults(activeRound, replay.final.wolf, replay.final.skins, replay.final.poker)
+      }
+
+      // Swap in the re-scored rows for every replayed hole.
+      const replayedHoles = new Set(replay.writes.map(item => Number(item.hole)))
+      const keep = rows => rows.filter(row => !replayedHoles.has(Number(row.hole)))
+      const nextWolf = [...keep(wolfResults), ...savedRows.wolf]
+      setWolfResults(nextWolf)
+      setSkinsResults([...keep(skinsResults), ...savedRows.skins])
+      setPokerResults([...keep(pokerResults), ...savedRows.poker])
+      setMatchplayResults([...keep(matchplayResults), ...savedRows.matchplay])
+
+      const mergedScores = [
+        ...(activeRound.scores || []).filter(row => Number(row.hole) !== Number(edited.hole)),
+        ...(upsertedScores || edited.write.scoreRows)
+      ]
+      const updatedRound = { ...activeRound, scores: mergedScores }
+      setActiveRound(updatedRound)
+
+      // Back to the next hole to play.
+      setEditHoleIndex(null)
+      if (playedCount < 18) {
+        const hole = activeRound.holeSequence[playedCount]
+        setWolfPlayerId(getScheduledWolf(updatedRound, playedCount, nextWolf)?.id || '')
+        resetHoleInputs(activeRound.players, mergedScores, hole)
+      }
+
+      showToast(holeSavedSummary(activeRound, edited.write, edited.hole, true))
+      requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
+    } catch (err) {
+      console.error(err)
+      setError(describeHoleSaveError(err))
+    } finally {
+      holeSaveInFlight.current = false
+      setLoading(false)
+    }
+  }
+
   async function undoLastHole() {
     if (!activeRound || loading) return
 
@@ -4601,6 +5100,8 @@ function App() {
     )
 
     if (!shouldUndo) return
+
+    setEditHoleIndex(null)
 
     const hasWolf = activeRound.games.some(
       game => game.game_type === 'wolf'
@@ -5407,13 +5908,19 @@ function formatMoney(value) {
         })
       )
 
-      setCreatedRound({
+      const newRound = {
         ...round,
         players: insertedPlayers,
         games: gameRows
-      })
+      }
 
-      setScreen('created')
+      setCreatedRound(newRound)
+
+      // Straight into scoring, with the round code on a banner to share
+      // (like the native app).
+      setCodeBannerOpen(true)
+      setEditHoleIndex(null)
+      await startRound(newRound)
     } catch (err) {
       console.error(err)
       setError(err.message || 'Something went wrong creating the round.')
@@ -5509,7 +6016,8 @@ function formatMoney(value) {
       }
 
       setJoinedRound(round)
-      setScreen('joined')
+      // Straight to the live view, like the native app.
+      await openLiveViewer(round)
     } catch (err) {
       console.error(err)
       setError(err.message || 'Could not join the round.')
@@ -5889,472 +6397,562 @@ function formatMoney(value) {
     }
   }, [screen, joinedEvent?.id, joinedEventGroup?.id])
 
+  // Standings, pot, poker and settle-up blocks for a round, shared by the
+  // scorer's screen (standings sheet and finished round) and the live view.
+  function renderRoundBoard({ round, wolfRows, skinsRows, pokerRows, matchplayRows, finished, showdownFooter }) {
+    const hasWolf = round.games.some(game => game.game_type === 'wolf')
+    const hasSkins = round.games.some(game => game.game_type === 'skins')
+    const hasPoker = round.games.some(game => game.game_type === 'poker')
+    const hasMatchplay = round.games.some(game => game.game_type === 'matchplay')
+    const holeSequence = round.holeSequence || buildHoleSequence(round.starting_hole)
+    const wolfResults = wolfRows
+    const skinsResults = skinsRows
+    const matchplaySummary = hasMatchplay ? summariseMatchplay(round, matchplayRows) : null
+    const totals = hasWolf ? calculateWolfPoints(round, wolfRows) : {}
+    const currentSkinValue = hasSkins ? getCurrentSkinsValue(round, skinsRows) : 0
+    const skinsTotals = hasSkins ? calculateSkinsTotals(round, skinsRows) : {}
+    const pokerSettings = hasPoker ? getPokerSettings(round) : {}
+    const pokerRevealMode = hasPoker ? getPokerRevealMode(round) : 'live'
+    const pokerRevealTotalSteps = hasPoker ? getPokerRevealTotalSteps(round.players.length) : 0
+    const pokerRevealStep = Math.min(Number(round.poker_reveal_step) || 0, pokerRevealTotalSteps)
+    const pokerRevealComplete = pokerRevealMode !== 'end' || pokerRevealStep >= pokerRevealTotalSteps
+    const pokerSpotlightIndex = hasPoker
+      ? Math.min(Math.floor(pokerRevealStep / 2), Math.max(round.players.length - 1, 0))
+      : 0
+    const pokerSpotlightFlipped = pokerRevealStep % 2 === 1
+    const pokerTotals = hasPoker ? calculatePokerTotals(round, pokerRows) : {}
+    const pokerHands = hasPoker ? calculatePokerHands(round, pokerRows) : {}
+    const pokerResultsForSettlement = pokerRevealComplete ? pokerRows : []
+    const pokerOutcome = hasPoker ? getPokerOutcome(round, pokerResultsForSettlement) : null
+    const pokerSettlement = hasPoker && finished ? calculatePokerSettlement(round, pokerResultsForSettlement) : null
+    const combinedPositions = calculateCombinedPositions(round, wolfRows, skinsRows, pokerResultsForSettlement)
+    const settlementPayments = finished ? buildSettlementPayments(round, combinedPositions) : []
+
+    const skinsTeams = hasSkins ? getSkinsTeams(round) : []
+    const skinsValue = hasSkins ? Number(getSkinsSettings(round).dollarsPerSkin || 0) : 0
+    const signed = value => `${value > 0 ? '+' : ''}${value || 0}`
+    const ranked = (rows, valueOf) =>
+      [...rows]
+        .sort((a, b) => valueOf(b) - valueOf(a))
+        .map((row, index, list) => ({
+          row,
+          rank: list.findIndex(other => valueOf(other) === valueOf(row)) + 1
+        }))
+    const skinsByHole = hasSkins
+      ? [...skinsResults].sort(
+          (a, b) =>
+            holeSequence.indexOf(Number(a.hole)) -
+            holeSequence.indexOf(Number(b.hole))
+        )
+      : []
+
+    const pokerStatus =
+      pokerRevealMode === 'end' && !pokerRevealComplete
+        ? finished
+          ? 'Showdown in progress'
+          : 'Hands face down until hole 18'
+        : `${money(pokerSettings.buyIn)} buy-in · ${money(pokerSettings.fineValue)} / fine`
+
+    const livePot = (
+      <>
+        <SectionTitle
+          title={finished ? 'Final Pot' : 'Live Pot'}
+          detail={hasPoker && !pokerRevealComplete ? 'Poker counts after the showdown' : finished ? 'Final balance' : 'Current position'}
+        />
+        {finished && hasPoker && !pokerRevealComplete ? (
+          <Card>
+            <Body muted>The final pot shows once the poker showdown is done.</Body>
+          </Card>
+        ) : (
+          <Card>
+            {ranked(round.players, player => (combinedPositions[player.id]?.total || 0)).map(({ row: player, rank }) => {
+              const position = combinedPositions[player.id] || { wolf: 0, skins: 0, poker: 0, total: 0 }
+              return (
+                <Row
+                  key={player.id}
+                  rank={rank}
+                  label={player.name}
+                  note={[
+                    hasWolf ? `Wolf ${formatMoney(position.wolf)}` : null,
+                    hasSkins ? `Skins ${formatMoney(position.skins)}` : null,
+                    hasPoker ? (pokerRevealComplete ? `Poker ${formatMoney(position.poker)}` : 'Poker at the end') : null
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  value={formatMoney(position.total)}
+                  valueClassName={position.total > 0 ? 'is-positive' : position.total < 0 ? 'is-negative' : ''}
+                />
+              )
+            })}
+          </Card>
+        )}
+      </>
+    )
+
+    const wolfStandings = hasWolf && (
+      <>
+        <SectionTitle title="Wolf Standings" detail={`${wolfResults.length} ${wolfResults.length === 1 ? 'hole' : 'holes'} scored`} />
+        <Card>
+          {ranked(round.players, player => totals[player.id] || 0).map(({ row: player, rank }) => (
+            <Row key={player.id} rank={rank} label={player.name} value={signed(totals[player.id])} />
+          ))}
+        </Card>
+      </>
+    )
+
+    const skinsStandings = hasSkins && (
+      <>
+        <SectionTitle title="Skins Standings" detail={skinsValue ? `${money(skinsValue)} / skin` : 'Skins won'} />
+        <Card>
+          {skinsTeams.length === 2
+            ? skinsTeams.map(team => {
+                const won = skinsTotals[team.players[0]?.id] || 0
+                return <Row key={team.id} label={team.players.map(player => player.name).join(' + ')} value={`${won} ${won === 1 ? 'skin' : 'skins'}`} />
+              })
+            : ranked(round.players, player => skinsTotals[player.id] || 0).map(({ row: player, rank }) => (
+                <Row key={player.id} rank={rank} label={player.name} value={skinsTotals[player.id] || 0} />
+              ))}
+        </Card>
+        {!finished && currentSkinValue > 1 && (
+          <Body muted small>Next hole is worth {currentSkinValue} skins after carryovers.</Body>
+        )}
+      </>
+    )
+
+    const skinsHoleByHole = hasSkins && finished && skinsByHole.length > 0 && (
+      <>
+        <SectionTitle title="Skins Results" detail="Hole by hole" />
+        <Card>
+          {skinsByHole.map(result => {
+            const won = Number(result.skins_won || 0)
+            const winner = result.winner_player_id
+              ? round.players.find(player => player.id === result.winner_player_id)?.name
+              : skinsTeams.find(team => team.id === result.winner_team)?.players.map(player => player.name).join(' + ')
+            return (
+              <Row
+                key={result.hole}
+                label={`Hole ${result.hole}`}
+                value={winner && won ? `${winner} · ${won} ${won === 1 ? 'skin' : 'skins'}` : 'Carried over'}
+                valueClassName="n-row-value--small"
+              />
+            )
+          })}
+        </Card>
+      </>
+    )
+
+    const matchplayBlock = hasMatchplay && matchplaySummary && (
+      <>
+        <SectionTitle title="Team Matchplay" detail="Lunch" />
+        <Card>
+          <Row label={matchplaySummary.teamLabel || 'Match'} value={matchplaySummary.statusText} highlight valueClassName="n-row-value--small" />
+        </Card>
+      </>
+    )
+
+    const pokerBlock = hasPoker && (
+      <>
+        <div id="poker-reveal-section">
+          <SectionTitle title="3-Putt Poker" detail={pokerStatus} />
+        </div>
+        <Card>
+          {round.players.map((player, index) => {
+            const pokerTotal = pokerTotals[player.id] || { cards: 0, fines: 0 }
+            const cards = pokerHands[player.id] || []
+            const bestHand = getBestDisplayPokerHand(cards)
+            const revealed = pokerRevealMode !== 'end' || pokerRevealStep >= index * 2 + 1
+            return (
+              <div key={player.id} className="n-poker-player">
+                <div className="n-poker-player-top">
+                  <strong>{player.name}</strong>
+                  <span className="n-row-value">
+                    {revealed && bestHand?.name ? bestHand.name : `${pokerTotal.cards} ${pokerTotal.cards === 1 ? 'card' : 'cards'}`}
+                    {' · '}
+                    {pokerTotal.fines} {pokerTotal.fines === 1 ? 'fine' : 'fines'}
+                  </span>
+                </div>
+                {cards.length === 0 ? (
+                  <Body muted small>No cards yet</Body>
+                ) : revealed ? (
+                  <PokerHandCards cards={cards} hand={bestHand} />
+                ) : (
+                  <PokerFaceDown count={cards.length} />
+                )}
+              </div>
+            )
+          })}
+        </Card>
+
+        {finished && !pokerRevealComplete && (() => {
+          const spotlightPlayer = round.players[pokerSpotlightIndex]
+          const spotlightCards = pokerHands[spotlightPlayer.id] || []
+          const spotlightHand = getBestDisplayPokerHand(spotlightCards)
+          const isLastPlayer = pokerSpotlightIndex >= round.players.length - 1
+
+          return (
+            <PokerShowdownStage
+              key={spotlightPlayer.id}
+              player={spotlightPlayer}
+              cards={spotlightCards}
+              hand={spotlightHand}
+              flipped={pokerSpotlightFlipped}
+              footer={showdownFooter({
+                player: spotlightPlayer,
+                isLastPlayer,
+                flipped: pokerSpotlightFlipped,
+                nextPlayer: round.players[pokerSpotlightIndex + 1]
+              })}
+            />
+          )
+        })()}
+
+        {finished && pokerRevealComplete && pokerSettlement?.outcome?.status === 'winner' && (
+          <Card className="n-card--center n-card--highlight">
+            <Eyebrow>🏆 POKER WINNER</Eyebrow>
+            <Heading as="h2">{pokerSettlement.outcome.winner.player.name}</Heading>
+            <p className="n-poker-winner-hand">{pokerSettlement.outcome.winner.hand.name}</p>
+            <PokerHandCards cards={pokerSettlement.outcome.winner.hand.cards} hand={pokerSettlement.outcome.winner.hand} />
+            <div className="n-stack n-full">
+              {pokerSettlement.payments.map(payment => (
+                <Row key={payment.player.id} label={`${payment.player.name} owes`} value={money(payment.total)} />
+              ))}
+              <Row label="Total received" value={money(pokerSettlement.winnerReceives)} highlight />
+            </div>
+          </Card>
+        )}
+
+        {finished && pokerRevealComplete && pokerOutcome?.status === 'tie' && (
+          <Card>
+            <Body>
+              Poker is tied between {pokerOutcome.winners.map(item => item.player.name).join(' and ')}. Settle that part between yourselves.
+            </Body>
+          </Card>
+        )}
+
+        {finished && pokerRevealComplete && pokerOutcome?.status === 'no-winner' && (
+          <Card>
+            <Body muted>No cards dealt this round, so there’s no Poker winner.</Body>
+          </Card>
+        )}
+      </>
+    )
+
+    const settleUp = finished && settlementPayments.length > 0 && (hasPoker ? pokerRevealComplete : true) && (
+      <>
+        <SectionTitle title="Settle Up" detail={`${settlementPayments.length} ${settlementPayments.length === 1 ? 'payment' : 'payments'}`} />
+        <Card>
+          {settlementPayments.map((payment, index) => (
+            <Row
+              key={`${payment.from.id}-${payment.to.id}-${index}`}
+              label={`${payment.from.name} pays ${payment.to.name}`}
+              value={money(payment.amount)}
+              highlight
+            />
+          ))}
+        </Card>
+      </>
+    )
+
+
+    return { livePot, wolfStandings, skinsStandings, skinsHoleByHole, matchplayBlock, pokerBlock, settleUp }
+  }
+
   if (recoveringHost) {
     return (
-      <main className="app-shell">
-        <section className="create-shell">
-          <img
-            src="/brand/the-pot-logo.png"
-            alt="THE POT"
-            className="brand-logo"
-          />
-
-          <div className="success-card">
-            <p className="eyebrow">THE POT</p>
-            <h2>Restoring your round...</h2>
-            <p className="success-copy">
-              Picking up where you left off.
-            </p>
-          </div>
-        </section>
-      </main>
+      <Screen back={false} logo="large">
+        <Eyebrow>THE POT</Eyebrow>
+        <Heading>Restoring your round…</Heading>
+        <Body muted>Picking up where you left off.</Body>
+      </Screen>
     )
   }
 
   if (screen === 'home') {
     return (
-      <main className="app-shell">
-        <section className="create-shell home-shell">
-          <img
-            src="/brand/the-pot-logo.png"
-            alt="THE POT"
-            className="brand-logo"
+      <Screen back={false} logo="large" className="home-screen">
+        <Eyebrow>GOLF SIDE GAMES</Eyebrow>
+        <Heading size="xl">
+          Good golf.
+          <br />
+          <span className="is-gold">Bad decisions.</span>
+        </Heading>
+        <Body muted>
+          Wolf. Skins. 3-Putt Poker.
+          <br />
+          Keep the games running and the group honest.
+        </Body>
+
+        <div className="n-stack n-stack--md home-actions">
+          <Button title="Create Round" onClick={openCreateRound} />
+          <Button
+            title="Join Round"
+            variant="secondary"
+            onClick={() => {
+              setError('')
+              setScreen('join')
+            }}
           />
+        </div>
 
-          <div className="create-header">
-            <p className="eyebrow">GOLF SIDE GAMES</p>
+        <Eyebrow className="home-events-label">MULTI-GROUP EVENTS</Eyebrow>
+        <div className="n-split">
+          <Button title="Create Event" variant="secondary" onClick={openCreateEvent} />
+          <Button
+            title="Join Event"
+            variant="secondary"
+            onClick={() => {
+              setError('')
+              setJoinedEvent(null)
+              setJoinedEventGroup(null)
+              setEventJoinCode('')
+              setScreen('join-event')
+            }}
+          />
+        </div>
 
-            <h1>
-              <span>Good golf.</span>
-              <br />
-              <span className="hero-punchline">Bad decisions.</span>
-            </h1>
-
-            <p className="intro">
-              Wolf. Skins. 3-Putt Poker.<br />
-              Keep the games running and the group honest.
-            </p>
-
-            <div className="actions">
-              <button
-                className="primary-button"
-                onClick={openCreateRound}
-              >
-                Create Round
-              </button>
-
-              <button
-                className="secondary-button"
-                onClick={() => {
-                  setError('')
-                  setScreen('join')
-                }}
-              >
-                Join Round
-              </button>
-
-              <button
-                className="account-link-button"
-                onClick={() => {
-                  setError('')
-                  setScreen(userProfile ? 'profile' : 'profile-setup')
-                }}
-              >
-                {userProfile ? `My Profile · ${userProfile.display_name}` : 'Create My Profile'}
-              </button>
-            </div>
-
-            <div className="home-event-actions">
-              <div className="home-event-label">MULTI-GROUP EVENTS</div>
-              <div className="home-event-buttons">
-                <button className="secondary-button" onClick={openCreateEvent}>
-                  Create Event
-                </button>
-                <button
-                  className="secondary-button"
-                  onClick={() => {
-                    setError('')
-                    setJoinedEvent(null)
-                    setJoinedEventGroup(null)
-                    setEventJoinCode('')
-                    setScreen('join-event')
-                  }}
-                >
-                  Join Event
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      </main>
+        <div className="n-split">
+          <Button
+            variant="ghost"
+            title={userProfile ? 'My Profile' : 'Create Profile'}
+            onClick={() => {
+              setError('')
+              setScreen(userProfile ? 'profile' : 'profile-setup')
+            }}
+          />
+          <Button
+            variant="ghost"
+            title="Standings"
+            onClick={() => {
+              setError('')
+              if (userProfile) openSeasonScreen('standings')
+              else setScreen('profile-setup')
+            }}
+          />
+        </div>
+      </Screen>
     )
   }
 
   if (screen === 'create-event') {
     return (
-      <main className="app-shell">
-        <section className="create-shell event-shell">
-          <button className="back-button" onClick={() => setScreen('home')}>← Back</button>
-
-          <img src="/brand/the-pot-logo.png" alt="THE POT" className="brand-logo small-logo" />
-
-          <div className="create-header">
-            <p className="eyebrow">NEW EVENT</p>
-            <h1>Start the event.</h1>
-            <p className="intro">Create the event and share the code. Each group scorer enters their own group.</p>
-          </div>
-
-          <div className="form-card event-setup-card">
-            <div className="form-section">
-              <label className="field-label" htmlFor="event-name">Event name</label>
-              <input
-                id="event-name"
-                value={eventName}
-                onChange={event => setEventName(event.target.value)}
-                placeholder="e.g. THE POT Invitational"
-                maxLength={80}
-              />
-            </div>
-
-            <div className="form-section">
-              <h2>Scoring basis</h2>
-              <p className="viewer-note">Every group will use the same score basis for the event and side games.</p>
-              <div className="segmented segmented--labels">
-                {[
-                  ['nett', 'Nett'],
-                  ['gross', 'Gross']
-                ].map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={eventScoringBasis === value ? 'segment active' : 'segment'}
-                    onClick={() => setEventScoringBasis(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {error && <div className="error-message">{error}</div>}
-
-            <button
-              className="primary-button create-button"
-              type="button"
-              onClick={createEvent}
-              disabled={eventLoading}
-            >
-              {eventLoading ? 'Creating Event...' : 'Create Event'}
-            </button>
-          </div>
-        </section>
-      </main>
+      <Screen
+        onBack={() => {
+          setError('')
+          setScreen('home')
+        }}
+        footer={<Button title="Create Event" loading={eventLoading} loadingTitle="Creating Event…" onClick={createEvent} />}
+      >
+        <Eyebrow>NEW EVENT</Eyebrow>
+        <Heading>Start the event.</Heading>
+        <Body muted>Create the event and share the code. Each group scorer enters their own group.</Body>
+        <Field
+          label="EVENT NAME"
+          value={eventName}
+          onChange={event => setEventName(event.target.value)}
+          placeholder="e.g. THE POT Invitational"
+          maxLength={80}
+        />
+        <SectionTitle title="Scoring basis" />
+        <Body muted small>Every group uses the same basis for the event and their side games.</Body>
+        <Segmented
+          label="Scoring basis"
+          options={[
+            { value: 'nett', label: 'Nett' },
+            { value: 'gross', label: 'Gross' }
+          ]}
+          value={eventScoringBasis}
+          onChange={setEventScoringBasis}
+        />
+        <ErrorText>{error}</ErrorText>
+      </Screen>
     )
   }
 
   if (screen === 'event-created' && createdEvent) {
     return (
-      <main className="app-shell">
-        <section className="create-shell event-shell">
-          <img src="/brand/the-pot-logo.png" alt="THE POT" className="brand-logo small-logo" />
-
-          <div className="success-card event-success-card">
-            <p className="eyebrow">EVENT CREATED</p>
-            <h1>{createdEvent.name}</h1>
-            <p className="event-code-label">Event code</p>
-            <div className="event-code">{createdEvent.event_code}</div>
-            <p className="success-copy">
-              {createdEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'} scoring
-            </p>
-            <p className="viewer-note">Share this code with the group scorers. Each scorer enters their own group and the field builds itself.</p>
-
-            <button
-              className="secondary-button event-share-button"
-              type="button"
-              onClick={() => shareEvent(createdEvent.event_code)}
-            >
-              Share Event Link
-            </button>
-            {shareStatus && <p className="share-status event-share-status">{shareStatus}</p>}
-
-            <button className="primary-button" type="button" onClick={() => openEventLobby(createdEvent)}>
-              Open Event Lobby
-            </button>
-            <button
-              className="secondary-button event-live-button"
-              type="button"
-              onClick={() => {
-                setJoinedEvent(createdEvent)
-                setScreen('event-live')
-              }}
-            >
-              View Live Leaderboard
-            </button>
-            <button className="tertiary-button" type="button" onClick={leaveEvent}>
-              Back to Home
-            </button>
-          </div>
-        </section>
-      </main>
+      <Screen back={false}>
+        <Card className="n-card--center n-finish-card">
+          <Eyebrow>EVENT CREATED</Eyebrow>
+          <Heading as="h2" size="md">{createdEvent.name}</Heading>
+          <span className="n-field-label">EVENT CODE</span>
+          <div className="n-code-big">{createdEvent.event_code}</div>
+          <Body muted>{createdEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'} scoring</Body>
+          <Body muted small>Share this code with the group scorers. Each scorer enters their own group and the field builds itself.</Body>
+        </Card>
+        <Button title="Share Event Link" variant="secondary" onClick={() => shareEvent(createdEvent.event_code)} />
+        {shareStatus && <Body muted small className="n-center">{shareStatus}</Body>}
+        <Button title="Open Event Lobby" onClick={() => openEventLobby(createdEvent)} />
+        <Button
+          title="View Live Leaderboard"
+          variant="secondary"
+          onClick={() => {
+            setJoinedEvent(createdEvent)
+            setScreen('event-live')
+          }}
+        />
+        <Button title="Back to Home" variant="ghost" onClick={leaveEvent} />
+      </Screen>
     )
   }
 
   if (screen === 'join-event') {
+    const dollars = value => `$${(Number(value) || 0).toFixed(2)}`
+    const entryName = index => eventEntryPlayerNames[index]?.trim() || `Golfer ${index + 1}`
+    const eventPairings = [
+      ['12v34', [0, 1], [2, 3]],
+      ['13v24', [0, 2], [1, 3]],
+      ['14v23', [0, 3], [1, 2]]
+    ].map(([value, one, two]) => ({
+      value,
+      label: `${entryName(one[0])} & ${entryName(one[1])}  v  ${entryName(two[0])} & ${entryName(two[1])}`
+    }))
+
     return (
-      <main className="app-shell">
-        <section className="create-shell event-shell">
-          <button className="back-button" onClick={leaveEvent}>← Back</button>
-          <img src="/brand/the-pot-logo.png" alt="THE POT" className="brand-logo small-logo" />
+      <Screen onBack={leaveEvent}>
+        <Eyebrow>JOIN EVENT</Eyebrow>
+        <Heading>Enter your group.</Heading>
+        <Body muted>Enter the event code, then add the golfers you are scoring.</Body>
+        <Field
+          label="EVENT CODE"
+          inputClassName="n-input--code"
+          value={eventJoinCode}
+          onChange={event => {
+            setEventJoinCode(event.target.value.toUpperCase())
+            setJoinedEvent(null)
+            setJoinedEventGroup(null)
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Enter') findEvent()
+          }}
+          placeholder="ABCDE"
+          maxLength={5}
+          autoCapitalize="characters"
+          autoComplete="off"
+        />
+        {!joinedEvent && <Button title="Find Event" loading={eventLoading} loadingTitle="Finding…" onClick={findEvent} />}
+        <ErrorText>{error}</ErrorText>
 
-          <div className="create-header">
-            <p className="eyebrow">JOIN EVENT</p>
-            <h1>Enter your group.</h1>
-            <p className="intro">Enter the event code, then add the golfers you are scoring.</p>
-          </div>
+        {joinedEvent && (
+          <>
+            <Card>
+              <Eyebrow>{joinedEvent.event_code} · {joinedEvent.scoring_basis === 'nett' ? 'NETT' : 'GROSS'}</Eyebrow>
+              <Heading as="h2" size="md">{joinedEvent.name}</Heading>
+              <Button title="View Live Leaderboard" variant="secondary" onClick={openEventLive} disabled={eventLoading} />
+            </Card>
 
-          <div className="form-card event-join-card">
-            <label className="field-label" htmlFor="event-code-input">Event code</label>
-            <div className="event-code-entry">
-              <input
-                id="event-code-input"
-                className="join-code-input"
-                value={eventJoinCode}
-                onChange={event => {
-                  setEventJoinCode(event.target.value.toUpperCase())
-                  setJoinedEvent(null)
-                  setJoinedEventGroup(null)
-                }}
-                placeholder="ABCDE"
-                maxLength={5}
-                autoCapitalize="characters"
-              />
-              <button className="primary-button" type="button" onClick={findEvent} disabled={eventLoading}>
-                {eventLoading ? 'Finding...' : 'Find Event'}
-              </button>
-            </div>
-
-            {error && <div className="error-message">{error}</div>}
-
-            {joinedEvent && (
-              <div className="event-found">
-                <div className="event-found-header">
-                  <div>
-                    <p className="eyebrow">{joinedEvent.event_code}</p>
-                    <h2>{joinedEvent.name}</h2>
-                  </div>
-                  <span className="event-basis-pill">{joinedEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'}</span>
-                </div>
-
-                <button
-                  className="secondary-button event-view-live-button"
-                  type="button"
-                  onClick={openEventLive}
-                  disabled={eventLoading}
-                >
-                  View Live Leaderboard
-                </button>
-
-                {joinedEventGroup ? (
-                  <div className="event-your-group-banner">
-                    <span>Your group is already entered</span>
-                    <strong>Group {joinedEventGroup.group_number}</strong>
-                    <p>{(joinedEventGroup.players || []).map(player => player.display_name).join(' · ')}</p>
-                    <button className="primary-button" type="button" onClick={() => setScreen('event-lobby')}>
-                      Open Group
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {savedGroups.length > 0 && (
-                      <div className="form-section event-saved-groups">
-                        <h3>Saved Groups</h3>
-                        <p className="viewer-note">Got the usual crew saved? Load them in one tap.</p>
-                        <div className="event-saved-group-list">
-                          {savedGroups.map(group => (
-                            <button
-                              key={group.id}
-                              type="button"
-                              className="saved-group-chip"
-                              onClick={() => loadSavedGroupIntoEvent(group)}
-                            >
-                              {group.name}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="form-section">
-                      <h3>Golfers in your group</h3>
-                      <div className="segmented">
-                        {[2, 3, 4].map(count => (
-                          <button
-                            key={count}
-                            type="button"
-                            className={eventEntryPlayerCount === count ? 'segment active' : 'segment'}
-                            onClick={() => setEventEntryPlayerCount(count)}
-                          >
-                            {count}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="player-inputs event-entry-player-inputs">
-                      {eventEntryPlayerNames.slice(0, eventEntryPlayerCount).map((player, playerIndex) => (
-                        <input
-                          key={`event-entry-player-${playerIndex}`}
-                          value={player}
-                          onChange={event => updateEventEntryPlayer(playerIndex, event.target.value)}
-                          placeholder={`Golfer ${playerIndex + 1}`}
-                          maxLength={50}
-                        />
+            {joinedEventGroup ? (
+              <Card className="n-card--highlight">
+                <Eyebrow>YOUR GROUP IS ALREADY ENTERED</Eyebrow>
+                <Heading as="h3" size="md">Group {joinedEventGroup.group_number}</Heading>
+                <Body muted>{(joinedEventGroup.players || []).map(player => player.display_name).join(' · ')}</Body>
+                <Button title="Open Group" onClick={() => setScreen('event-lobby')} />
+              </Card>
+            ) : (
+              <>
+                {savedGroups.length > 0 && (
+                  <div className="n-stack">
+                    <span className="n-field-label">LINE-UPS</span>
+                    <div className="n-pill-wrap">
+                      {savedGroups.map(group => (
+                        <Pill key={group.id} onClick={() => loadSavedGroupIntoEvent(group)}>
+                          {group.name}
+                        </Pill>
                       ))}
                     </div>
-
-                    <div className="form-section event-games-setup">
-                      <div className="event-games-heading">
-                        <h3>Your group's games</h3>
-                        <p className="viewer-note">Optional. These only affect your fourball's pot — not the event leaderboard.</p>
-                      </div>
-
-                      <div className="event-game-toggle-grid">
-                        <button
-                          type="button"
-                          className={eventWolfEnabled ? 'event-game-toggle active' : 'event-game-toggle'}
-                          onClick={() => setEventWolfEnabled(value => !value)}
-                        >
-                          Wolf
-                        </button>
-                        <button
-                          type="button"
-                          className={eventSkinsEnabled ? 'event-game-toggle active' : 'event-game-toggle'}
-                          onClick={() => setEventSkinsEnabled(value => !value)}
-                        >
-                          Skins
-                        </button>
-                        <button
-                          type="button"
-                          className={eventPokerEnabled ? 'event-game-toggle active' : 'event-game-toggle'}
-                          onClick={() => setEventPokerEnabled(value => !value)}
-                        >
-                          3-Putt Poker
-                        </button>
-                      </div>
-
-                      {eventWolfEnabled && (
-                        <div className="event-game-settings-card">
-                          <strong>Wolf</strong>
-                          <div className="event-settings-grid">
-                            <label>
-                              $ / point
-                              <input type="number" min="0" step="0.5" value={eventWolfDollarPoint} onChange={event => setEventWolfDollarPoint(event.target.value)} />
-                            </label>
-                            <label>
-                              Birdie ×
-                              <input type="number" min="1" step="1" value={eventBirdieMultiplier} onChange={event => setEventBirdieMultiplier(event.target.value)} />
-                            </label>
-                            <label>
-                              Eagle ×
-                              <input type="number" min="1" step="1" value={eventEagleMultiplier} onChange={event => setEventEagleMultiplier(event.target.value)} />
-                            </label>
-                          </div>
-                        </div>
-                      )}
-
-                      {eventSkinsEnabled && (
-                        <div className="event-game-settings-card">
-                          <strong>Skins</strong>
-
-                          <div className="event-inline-choice">
-                            <button
-                              type="button"
-                              className={eventSkinsMode === 'individual' ? 'event-mini-choice active' : 'event-mini-choice'}
-                              onClick={() => setEventSkinsMode('individual')}
-                            >
-                              Individual
-                            </button>
-                            <button
-                              type="button"
-                              className={eventSkinsMode === 'team' ? 'event-mini-choice active' : 'event-mini-choice'}
-                              onClick={() => setEventSkinsMode('team')}
-                              disabled={eventEntryPlayerCount !== 4}
-                            >
-                              Team
-                            </button>
-                          </div>
-
-                          {eventSkinsMode === 'team' && eventEntryPlayerCount === 4 && (
-                            <div className="event-inline-choice event-team-pairings">
-                              <button type="button" className={eventSkinsTeamPairing === '12v34' ? 'event-mini-choice active' : 'event-mini-choice'} onClick={() => setEventSkinsTeamPairing('12v34')}>1+2 v 3+4</button>
-                              <button type="button" className={eventSkinsTeamPairing === '13v24' ? 'event-mini-choice active' : 'event-mini-choice'} onClick={() => setEventSkinsTeamPairing('13v24')}>1+3 v 2+4</button>
-                              <button type="button" className={eventSkinsTeamPairing === '14v23' ? 'event-mini-choice active' : 'event-mini-choice'} onClick={() => setEventSkinsTeamPairing('14v23')}>1+4 v 2+3</button>
-                            </div>
-                          )}
-
-                          <div className="event-settings-grid two-col">
-                            <label>
-                              $ / skin
-                              <input type="number" min="0" step="0.5" value={eventSkinsDollar} onChange={event => setEventSkinsDollar(event.target.value)} />
-                            </label>
-
-                            <label className="event-checkbox-setting">
-                              <input type="checkbox" checked={eventSkinsCarryovers} onChange={event => setEventSkinsCarryovers(event.target.checked)} />
-                              Carryovers
-                            </label>
-                          </div>
-                        </div>
-                      )}
-
-                      {eventPokerEnabled && (
-                        <div className="event-game-settings-card">
-                          <strong>3-Putt Poker</strong>
-                          <div className="event-settings-grid two-col">
-                            <label>
-                              Buy-in
-                              <input type="number" min="0" step="1" value={eventPokerBuyIn} onChange={event => setEventPokerBuyIn(event.target.value)} />
-                            </label>
-                            <label>
-                              Fine $
-                              <input type="number" min="0" step="1" value={eventPokerFineValue} onChange={event => setEventPokerFineValue(event.target.value)} />
-                            </label>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      className="primary-button create-button"
-                      onClick={enterEventGroup}
-                      disabled={eventLoading}
-                    >
-                      {eventLoading ? 'Entering Group...' : 'Enter Group'}
-                    </button>
-                  </>
-                )}
-
-                {joinedEvent.groups.length > 0 && (
-                  <div className="event-group-list event-existing-groups">
-                    <p className="viewer-note">{joinedEvent.groups.length} group{joinedEvent.groups.length === 1 ? '' : 's'} entered so far.</p>
-                    {joinedEvent.groups.map(group => (
-                      <div className="event-lobby-group" key={group.id}>
-                        <div>
-                          <div className="event-group-title-row">
-                            <strong>Group {group.group_number}</strong>
-                            <span className="group-status ready">Entered</span>
-                          </div>
-                          <p>{(group.players || []).map(player => player.display_name).join(' · ')}</p>
-                        </div>
-                      </div>
-                    ))}
                   </div>
                 )}
-              </div>
+
+                <SectionTitle title="Golfers in your group" />
+                <Segmented
+                  label="Golfers in your group"
+                  options={[2, 3, 4].map(count => ({ value: count, label: String(count), a11y: `${count} golfers` }))}
+                  value={eventEntryPlayerCount}
+                  onChange={setEventEntryPlayerCount}
+                />
+                {eventEntryPlayerNames.slice(0, eventEntryPlayerCount).map((player, playerIndex) => (
+                  <Field
+                    key={`event-entry-player-${playerIndex}`}
+                    label={`GOLFER ${playerIndex + 1}`}
+                    value={player}
+                    onChange={event => updateEventEntryPlayer(playerIndex, event.target.value)}
+                    placeholder={`Golfer ${playerIndex + 1}`}
+                    maxLength={50}
+                  />
+                ))}
+
+                <SectionTitle title="Your group's games" />
+                <Body muted small>Optional. These only affect your group’s pot, not the event leaderboard.</Body>
+
+                <Card className="n-game-card">
+                  <Toggle label="Wolf" detail="3 or 4 golfers" value={eventWolfEnabled} onChange={setEventWolfEnabled} />
+                  {eventWolfEnabled && (
+                    <>
+                      <Stepper label="Per point" value={eventWolfDollarPoint} min={0} max={100} step={0.5} onChange={setEventWolfDollarPoint} format={dollars} />
+                      <Stepper label="Birdie multiplier" value={eventBirdieMultiplier} min={1} max={5} onChange={setEventBirdieMultiplier} format={value => `×${value}`} />
+                      <Stepper label="Eagle multiplier" value={eventEagleMultiplier} min={1} max={5} onChange={setEventEagleMultiplier} format={value => `×${value}`} />
+                    </>
+                  )}
+                </Card>
+
+                <Card className="n-game-card">
+                  <Toggle label="Skins" detail="Lowest unique score wins the hole" value={eventSkinsEnabled} onChange={setEventSkinsEnabled} />
+                  {eventSkinsEnabled && (
+                    <>
+                      <Segmented
+                        label="Skins mode"
+                        options={[
+                          { value: 'individual', label: 'Individual' },
+                          { value: 'team', label: 'Team', disabled: eventEntryPlayerCount !== 4 }
+                        ]}
+                        value={eventSkinsMode}
+                        onChange={setEventSkinsMode}
+                      />
+                      {eventSkinsMode === 'team' && eventEntryPlayerCount === 4 && (
+                        <Segmented
+                          vertical
+                          label="Skins teams"
+                          options={eventPairings}
+                          value={eventSkinsTeamPairing}
+                          onChange={setEventSkinsTeamPairing}
+                        />
+                      )}
+                      <Stepper label="Per skin" value={eventSkinsDollar} min={0} max={100} step={0.5} onChange={setEventSkinsDollar} format={dollars} />
+                      <Toggle label="Carryovers" detail="Tied holes roll into the next" value={eventSkinsCarryovers} onChange={setEventSkinsCarryovers} />
+                    </>
+                  )}
+                </Card>
+
+                <Card className="n-game-card">
+                  <Toggle label="3-Putt Poker" detail="Earn cards, pay fines, best hand wins" value={eventPokerEnabled} onChange={setEventPokerEnabled} />
+                  {eventPokerEnabled && (
+                    <>
+                      <Stepper label="Buy-in" value={eventPokerBuyIn} min={0} max={500} step={1} onChange={setEventPokerBuyIn} format={dollars} />
+                      <Stepper label="Per fine" value={eventPokerFineValue} min={0} max={100} step={0.5} onChange={setEventPokerFineValue} format={dollars} />
+                    </>
+                  )}
+                </Card>
+
+                <Button title="Enter Group" loading={eventLoading} loadingTitle="Entering Group…" onClick={enterEventGroup} />
+              </>
             )}
-          </div>
-        </section>
-      </main>
+
+            {joinedEvent.groups.length > 0 && (
+              <>
+                <SectionTitle title="Groups entered" detail={`${joinedEvent.groups.length} so far`} />
+                <Card>
+                  {joinedEvent.groups.map(group => (
+                    <Row
+                      key={group.id}
+                      label={`Group ${group.group_number}`}
+                      note={(group.players || []).map(player => player.display_name).join(' · ')}
+                    />
+                  ))}
+                </Card>
+              </>
+            )}
+          </>
+        )}
+      </Screen>
     )
   }
 
@@ -6363,94 +6961,53 @@ function formatMoney(value) {
     const isOrganiser = Boolean(authUser?.id && joinedEvent.organiser_user_id === authUser.id)
 
     return (
-      <main className="app-shell">
-        <section className="create-shell event-shell">
-          <button
-            className="back-button"
-            onClick={isOrganiser ? leaveEvent : () => setScreen('join-event')}
-          >
-            ← Back
-          </button>
-          <img src="/brand/the-pot-logo.png" alt="THE POT" className="brand-logo small-logo" />
+      <Screen onBack={isOrganiser ? leaveEvent : () => setScreen('join-event')}>
+        <Eyebrow>EVENT · {joinedEvent.event_code}</Eyebrow>
+        <Heading>{joinedEvent.name}</Heading>
+        <Body muted>
+          {enteredGroupCount} group{enteredGroupCount === 1 ? '' : 's'} entered · {joinedEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'} scoring
+        </Body>
 
-          <div className="create-header event-lobby-header">
-            <p className="eyebrow">EVENT · {joinedEvent.event_code}</p>
-            <h1>{joinedEvent.name}</h1>
-            <p className="intro">
-              {enteredGroupCount} group{enteredGroupCount === 1 ? '' : 's'} entered · {joinedEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'} scoring
-            </p>
+        {joinedEventGroup && (
+          <Card className="n-card--highlight">
+            <Eyebrow>YOUR GROUP</Eyebrow>
+            <Heading as="h2" size="md">Group {joinedEventGroup.group_number}</Heading>
+            <Body muted>{(joinedEventGroup.players || []).map(player => player.display_name).join(' · ')}</Body>
+            <Button
+              title={
+                joinedEventGroup.status === 'completed'
+                  ? 'Review Scores'
+                  : joinedEventGroup.status === 'active'
+                    ? 'Continue Scoring'
+                    : 'Start Scoring'
+              }
+              loading={eventScoreLoading}
+              loadingTitle="Opening…"
+              onClick={openEventScoring}
+            />
+            <Button title="Live Leaderboard" variant="secondary" onClick={openEventLive} />
+          </Card>
+        )}
 
-            <div className="event-header-actions">
-              <button
-                className="refresh-link"
-                type="button"
-                onClick={() => shareEvent(joinedEvent.event_code)}
-              >
-                <svg className="event-share-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="18" cy="5" r="3" />
-                  <circle cx="6" cy="12" r="3" />
-                  <circle cx="18" cy="19" r="3" />
-                  <path d="m8.6 10.7 6.8-4.1M8.6 13.3l6.8 4.1" />
-                </svg>
-                <span>Share Event</span>
-              </button>
-              {shareStatus && <span className="event-share-inline-status">{shareStatus}</span>}
-            </div>
-          </div>
+        <SectionTitle title="Groups" detail={`${enteredGroupCount} entered`} />
+        <Card>
+          {joinedEvent.groups.length === 0 && <Body muted>No groups yet.</Body>}
+          {joinedEvent.groups.map(group => (
+            <Row
+              key={group.id}
+              label={`Group ${group.group_number}`}
+              note={(group.players || []).map(player => player.display_name).join(' · ')}
+            />
+          ))}
+        </Card>
 
-          {joinedEventGroup && (
-            <div className="event-your-group-banner">
-              <span>Your group</span>
-              <strong>Group {joinedEventGroup.group_number}</strong>
-              <p>{(joinedEventGroup.players || []).map(player => player.display_name).join(' · ')}</p>
-              <div className="event-group-actions">
-                <button
-                  className="primary-button"
-                  type="button"
-                  onClick={openEventScoring}
-                  disabled={eventScoreLoading}
-                >
-                  {joinedEventGroup.status === 'completed'
-                    ? 'Review Scores'
-                    : joinedEventGroup.status === 'active'
-                      ? 'Continue Scoring'
-                      : 'Start Scoring'}
-                </button>
-                <button className="secondary-button" type="button" onClick={openEventLive}>
-                  Live Leaderboard
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="event-group-list event-lobby-list">
-            {joinedEvent.groups.map(group => (
-              <div className="event-lobby-group" key={group.id}>
-                <div>
-                  <div className="event-group-title-row">
-                    <strong>Group {group.group_number}</strong>
-                    <span className={group.scorer_user_id ? 'group-status ready' : 'group-status waiting'}>
-                      Entered
-                    </span>
-                  </div>
-                  <p>{(group.players || []).map(player => player.display_name).join(' · ')}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {!joinedEventGroup && (
-            <button className="primary-button event-lobby-live-button" type="button" onClick={openEventLive}>
-              Open Live Leaderboard
-            </button>
-          )}
-
-          <div className="event-stage-note">
-            <strong>Live scoring</strong>
-            <span>Each group scorer enters one {joinedEvent.scoring_basis === 'nett' ? 'nett' : 'gross'} score per golfer. The event table updates automatically.</span>
-          </div>
-        </section>
-      </main>
+        {!joinedEventGroup && <Button title="Open Live Leaderboard" onClick={openEventLive} />}
+        <Button title="Share Event" variant="secondary" onClick={() => shareEvent(joinedEvent.event_code)} />
+        {shareStatus && <Body muted small className="n-center">{shareStatus}</Body>}
+        <Body muted small>
+          Each group scorer enters one {joinedEvent.scoring_basis === 'nett' ? 'nett' : 'gross'} score per golfer. The event table updates automatically.
+        </Body>
+      </Screen>
     )
   }
 
@@ -6458,378 +7015,286 @@ function formatMoney(value) {
     const existingPar = (joinedEvent.holes || []).some(
       hole => Number(hole.hole_number) === Number(eventCurrentHole)
     )
+    const groupHole = Number(joinedEventGroup.current_hole || 1)
+    const editingEventHole = eventCurrentHole < groupHole
+    const eventPar = Number(eventHolePar) || 4
+    const hasSideGames = eventSideRound?.games?.length > 0
+    const relativeName = value => {
+      const diff = value - eventPar
+      if (diff <= -3) return 'Albatross'
+      if (diff === -2) return 'Eagle'
+      if (diff === -1) return 'Birdie'
+      if (diff === 0) return 'Par'
+      if (diff === 1) return 'Bogey'
+      if (diff === 2) return 'Double bogey'
+      return `${diff} over`
+    }
+
+    const groupPot = hasSideGames && (
+      <>
+        {getEventSideGame('wolf') && (
+          <>
+            <SectionTitle title="Wolf Standings" detail="Points" />
+            <Card>
+              {getEventWolfStandings().map((row, index) => (
+                <Row key={row.player.id} rank={index + 1} label={row.player.name} value={`${row.points > 0 ? '+' : ''}${row.points}`} />
+              ))}
+            </Card>
+          </>
+        )}
+        {getEventSideGame('skins') && (
+          <>
+            <SectionTitle title="Skins Standings" detail={getSkinsSettings(eventSideRound).mode === 'team' ? 'Teams' : 'Skins won'} />
+            <Card>
+              {getEventSkinsStandings().map((row, index) => (
+                <Row key={row.id} rank={index + 1} label={row.label} value={`${row.skins} ${row.skins === 1 ? 'skin' : 'skins'}`} />
+              ))}
+            </Card>
+          </>
+        )}
+        {getEventSideGame('poker') && (
+          <>
+            <SectionTitle title="3-Putt Poker" detail="Live hands" />
+            <Card>
+              {getEventPokerStandings().map(row => (
+                <div key={row.player.id} className="n-poker-player">
+                  <div className="n-poker-player-top">
+                    <strong>{row.rank}. {row.player.name}</strong>
+                    <span className="n-row-value">
+                      {row.hand ? row.hand.name : 'No hand yet'} · {row.fines} {row.fines === 1 ? 'fine' : 'fines'}
+                    </span>
+                  </div>
+                  {row.cards.length ? <PokerHandCards cards={row.cards} hand={row.hand} /> : <Body muted small>No cards yet</Body>}
+                </div>
+              ))}
+            </Card>
+          </>
+        )}
+        <SectionTitle title="Group Live Pot" detail="Combined" />
+        <Card>
+          {getEventPotPositions().map(position => (
+            <Row
+              key={position.player.id}
+              label={position.player.name}
+              value={formatMoney(position.total)}
+              valueClassName={position.total > 0 ? 'is-positive' : position.total < 0 ? 'is-negative' : ''}
+            />
+          ))}
+        </Card>
+      </>
+    )
 
     return (
-      <main className="app-shell">
-        <section className="create-shell event-shell event-score-shell">
-          <button className="back-button" onClick={() => setScreen('event-lobby')}>← Event</button>
-          <img src="/brand/the-pot-logo.png" alt="THE POT" className="brand-logo small-logo" />
-
-          <div className="event-score-topbar">
-            <div>
-              <p className="eyebrow">{joinedEvent.name} · GROUP {joinedEventGroup.group_number}</p>
-              {eventCurrentHole < Number(joinedEventGroup.current_hole || 1) && (
-                <p className="event-editing-note">
-                  Editing Hole {eventCurrentHole} · your group stays at Hole {joinedEventGroup.current_hole}
-                </p>
+      <Screen
+        onBack={() => setScreen('event-lobby')}
+        backLabel="Event"
+        footer={
+          <div className="n-footer-stack">
+            {error && <ErrorText>{error}</ErrorText>}
+            <div className="n-footer-row">
+              {hasSideGames ? (
+                <Button title="Group Pot" variant="secondary" onClick={() => setStandingsOpen(true)} />
+              ) : (
+                <Button title="Live Table" variant="secondary" onClick={openEventLive} />
               )}
-              <h1>Hole {eventCurrentHole}</h1>
+              <Button
+                title={eventCurrentHole === 18 ? 'Finish Round' : editingEventHole ? `Save Hole ${eventCurrentHole}` : `Lock Hole ${eventCurrentHole}`}
+                loading={eventScoreLoading}
+                onClick={saveEventHole}
+              />
             </div>
-            <button className="tertiary-button event-score-live-link" type="button" onClick={openEventLive}>
-              Live Table
-            </button>
           </div>
-
-          <div className="event-score-meta">
-            <span>{joinedEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'} scoring</span>
-            <span>Hole {eventCurrentHole} / 18</span>
+        }
+      >
+        <div className="n-hole-nav">
+          <button
+            type="button"
+            className="n-hole-arrow"
+            aria-label="Previous hole"
+            disabled={eventCurrentHole <= 1 || eventScoreLoading}
+            onClick={() => goToEventHole(eventCurrentHole - 1)}
+          >
+            ‹
+          </button>
+          <div className="n-hole-nav-title">
+            <Eyebrow>{joinedEvent.name} · GROUP {joinedEventGroup.group_number}</Eyebrow>
+            <Heading aria-live="polite">Hole {eventCurrentHole}</Heading>
+            <Body muted small>
+              {editingEventHole
+                ? `Editing · your group is on hole ${groupHole}`
+                : `${eventCurrentHole} of 18 · ${joinedEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'}`}
+            </Body>
           </div>
+          <button
+            type="button"
+            className="n-hole-arrow"
+            aria-label="Next hole"
+            disabled={eventCurrentHole >= 18 || eventScoreLoading}
+            onClick={() => goToEventHole(eventCurrentHole + 1)}
+          >
+            ›
+          </button>
+        </div>
 
-          <div className="form-card event-hole-card">
-            <div className="event-par-row">
-              <div>
-                <span className="field-label">Par</span>
-                {existingPar && (
-                  <p className="viewer-note">Already set for this hole.</p>
-                )}
-              </div>
+        <Card>
+          <Stepper
+            label={existingPar ? 'Par (already set)' : 'Par'}
+            value={eventPar}
+            min={existingPar ? eventPar : 3}
+            max={existingPar ? eventPar : 5}
+            onChange={setEventHolePar}
+          />
+        </Card>
 
-              <div className="event-par-selector">
-                {[3, 4, 5].map(par => (
+        <SectionTitle title={joinedEvent.scoring_basis === 'nett' ? 'Nett scores' : 'Gross scores'} detail="Blank counts as par" />
+        <Card>
+          {(joinedEventGroup.players || []).map(player => {
+            const raw = eventHoleScores[player.id]
+            const value = raw === '' || raw == null ? eventPar : Number(raw)
+            return (
+              <div key={player.id} className="n-score-row">
+                <div className="n-score-row-name">
+                  <strong>{player.display_name}</strong>
+                  <span className={value < eventPar ? 'is-under' : ''}>{relativeName(value)}</span>
+                </div>
+                <div className="n-stepper n-stepper--score">
                   <button
-                    key={par}
                     type="button"
-                    className={Number(eventHolePar) === par ? 'event-par-button active' : 'event-par-button'}
-                    onClick={() => !existingPar && setEventHolePar(par)}
-                    disabled={existingPar}
+                    className="n-step n-step--large"
+                    aria-label={`Decrease ${player.display_name} score`}
+                    onClick={() => changeEventHoleScore(player.id, -1)}
                   >
-                    {par}
+                    −
                   </button>
+                  <input
+                    className="n-score-input"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={raw ?? ''}
+                    onChange={event => setEventScoreValue(player.id, event.target.value)}
+                    placeholder={String(eventPar)}
+                    aria-label={`${player.display_name} score`}
+                  />
+                  <button
+                    type="button"
+                    className="n-step n-step--large"
+                    aria-label={`Increase ${player.display_name} score`}
+                    onClick={() => changeEventHoleScore(player.id, 1)}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </Card>
+
+        {getEventSideGame('wolf') && (
+          <>
+            <SectionTitle title="Wolf" detail="Choose a partner or go alone" />
+            <Card>
+              <span className="n-card-label">Wolf this hole</span>
+              <div className="n-pill-grid">
+                {eventSideRound.players.map(player => (
+                  <Pill
+                    key={player.id}
+                    selected={eventWolfPlayerId === player.id}
+                    onClick={() => {
+                      setEventWolfPlayerId(player.id)
+                      if (eventWolfPartnerId === player.id) setEventWolfPartnerId('')
+                    }}
+                  >
+                    {player.name}
+                  </Pill>
                 ))}
               </div>
-            </div>
+              <span className="n-card-label">Partner</span>
+              <div className="n-pill-grid">
+                <Pill selected={!eventWolfPartnerId} onClick={() => setEventWolfPartnerId('')}>
+                  Lone Wolf
+                </Pill>
+                {eventSideRound.players
+                  .filter(player => player.id !== eventWolfPlayerId)
+                  .map(player => (
+                    <Pill key={player.id} selected={eventWolfPartnerId === player.id} onClick={() => setEventWolfPartnerId(player.id)}>
+                      {player.name}
+                    </Pill>
+                  ))}
+              </div>
+            </Card>
+          </>
+        )}
 
-            <div className="event-score-list">
-              {(joinedEventGroup.players || []).map(player => {
-                const rawScore = eventHoleScores[player.id]
-                const numericScore = rawScore === '' || rawScore == null ? null : Number(rawScore)
-                const relative = numericScore == null ? null : numericScore - Number(eventHolePar)
+        {getEventSideGame('skins') && (
+          <Body muted small>
+            Skins:{' '}
+            {getSkinsSettings(eventSideRound).mode === 'team'
+              ? 'best-ball team result is worked out from the scores.'
+              : 'lowest unique score wins, worked out from the scores.'}
+          </Body>
+        )}
 
+        {getEventSideGame('poker') && (
+          <>
+            <SectionTitle title="3-Putt Poker" />
+            <Body muted small>
+              {joinedEvent.scoring_basis === 'nett'
+                ? 'Birdies, eagles and wipes come from the score'
+                : 'Tap anything that happened on the hole'}
+            </Body>
+            <Card>
+              {eventSideRound.players.map(player => {
+                const selection = eventPokerSelections[player.id] || makeEmptyPokerSelection()
+                const buttons = [
+                  ['onePutt', '1-putt'],
+                  ...(joinedEvent.scoring_basis === 'nett'
+                    ? []
+                    : [
+                        ['nettBirdie', 'Birdie'],
+                        ['nettEagle', 'Eagle'],
+                        ['nettAlbatross', 'Albatross']
+                      ]),
+                  ['chipIn', 'Chip-in'],
+                  ['threePutt', '3-putt'],
+                  ['fourPutt', '4-putt'],
+                  ['wipe', 'Wipe']
+                ]
                 return (
-                  <div className="event-player-score-row" key={player.id}>
-                    <div className="event-player-score-name">
-                      <strong>{player.display_name}</strong>
-                      <span>
-                        {relative == null
-                          ? joinedEvent.scoring_basis === 'nett' ? 'Nett score' : 'Gross score'
-                          : relative === 0
-                            ? 'Par'
-                            : relative < 0
-                              ? `${Math.abs(relative)} under`
-                              : `${relative} over`}
-                      </span>
-                    </div>
-
-                    <div className="event-score-stepper">
-                      <button
-                        type="button"
-                        aria-label={`Decrease ${player.display_name} score`}
-                        onClick={() => changeEventHoleScore(player.id, -1)}
-                      >
-                        −
-                      </button>
-                      <input
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        value={rawScore ?? ''}
-                        onChange={event => setEventScoreValue(player.id, event.target.value)}
-                        placeholder={String(eventHolePar)}
-                        aria-label={`${player.display_name} score`}
-                      />
-                      <button
-                        type="button"
-                        aria-label={`Increase ${player.display_name} score`}
-                        onClick={() => changeEventHoleScore(player.id, 1)}
-                      >
-                        +
-                      </button>
+                  <div className="n-poker-player" key={player.id}>
+                    <strong>{player.name}</strong>
+                    <div className="n-pill-grid">
+                      {buttons.map(([field, label]) => (
+                        <Pill
+                          key={field}
+                          selected={Boolean(selection[field])}
+                          aria-label={`${player.name} ${label}`}
+                          onClick={() => {
+                            setEventPokerSelections(current => {
+                              const existing = current[player.id] || makeEmptyPokerSelection()
+                              const next = { ...existing, [field]: !existing[field] }
+                              if (field === 'threePutt' && next.threePutt) next.fourPutt = false
+                              if (field === 'fourPutt' && next.fourPutt) next.threePutt = false
+                              return { ...current, [player.id]: next }
+                            })
+                          }}
+                        >
+                          {label}
+                        </Pill>
+                      ))}
                     </div>
                   </div>
                 )
               })}
-            </div>
+            </Card>
+          </>
+        )}
 
-            {eventSideRound?.games?.length > 0 && (
-              <div className="event-side-games-live">
-                <div className="event-side-games-title">
-                  <span className="field-label">Your group's pot</span>
-                  <span>{eventSideRound.games.map(game => game.game_type === 'poker' ? '3-Putt Poker' : game.game_type[0].toUpperCase() + game.game_type.slice(1)).join(' · ')}</span>
-                </div>
+        <Button title="Live Leaderboard" variant="ghost" onClick={openEventLive} />
 
-                {getEventSideGame('wolf') && (
-                  <div className="event-side-game-card">
-                    <div className="event-side-game-card-heading">
-                      <strong>Wolf</strong>
-                      <span>Winner calculated from the scores above</span>
-                    </div>
-
-                    <div className="event-wolf-control">
-                      <span className="event-control-label">Wolf</span>
-                      <div className="event-inline-choice">
-                        {eventSideRound.players.map(player => (
-                          <button
-                            key={player.id}
-                            type="button"
-                            className={eventWolfPlayerId === player.id ? 'event-mini-choice active' : 'event-mini-choice'}
-                            onClick={() => {
-                              setEventWolfPlayerId(player.id)
-                              if (eventWolfPartnerId === player.id) setEventWolfPartnerId('')
-                            }}
-                          >
-                            {player.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="event-wolf-control">
-                      <span className="event-control-label">Partner</span>
-                      <div className="event-inline-choice">
-                        <button
-                          type="button"
-                          className={!eventWolfPartnerId ? 'event-mini-choice active' : 'event-mini-choice'}
-                          onClick={() => setEventWolfPartnerId('')}
-                        >
-                          Lone Wolf
-                        </button>
-                        {eventSideRound.players.filter(player => player.id !== eventWolfPlayerId).map(player => (
-                          <button
-                            key={player.id}
-                            type="button"
-                            className={eventWolfPartnerId === player.id ? 'event-mini-choice active' : 'event-mini-choice'}
-                            onClick={() => setEventWolfPartnerId(player.id)}
-                          >
-                            {player.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {getEventSideGame('skins') && (
-                  <div className="event-side-game-card compact">
-                    <div className="event-side-game-card-heading">
-                      <strong>Skins</strong>
-                      <span>
-                        {getSkinsSettings(eventSideRound).mode === 'team'
-                          ? 'Best-ball team result calculates automatically'
-                          : 'Lowest unique score wins automatically'}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {getEventSideGame('poker') && (
-                  <div className="event-side-game-card">
-                    <div className="event-side-game-card-heading">
-                      <strong>3-Putt Poker</strong>
-                      <span>
-                        {joinedEvent.scoring_basis === 'nett'
-                          ? 'Nett birdie / eagle / albatross are picked up from the score automatically.'
-                          : 'Tap any Poker events that happened on the hole.'}
-                      </span>
-                    </div>
-
-                    <div className="event-poker-player-list">
-                      {eventSideRound.players.map(player => {
-                        const selection = eventPokerSelections[player.id] || makeEmptyPokerSelection()
-                        const buttons = [
-                          ['onePutt', '1-Putt'],
-                          ...(joinedEvent.scoring_basis === 'nett'
-                            ? []
-                            : [
-                                ['nettBirdie', 'Nett Birdie'],
-                                ['nettEagle', 'Nett Eagle'],
-                                ['nettAlbatross', 'Nett Albatross']
-                              ]),
-                          ['chipIn', 'Chip-In'],
-                          ['threePutt', '3-Putt'],
-                          ['fourPutt', '4-Putt'],
-                          ['wipe', 'Wipe']
-                        ]
-
-                        return (
-                          <div className="event-poker-player" key={player.id}>
-                            <strong>{player.name}</strong>
-                            <div className="event-poker-buttons">
-                              {buttons.map(([field, label]) => (
-                                <button
-                                  key={field}
-                                  type="button"
-                                  className={selection[field] ? 'event-poker-button active' : 'event-poker-button'}
-                                  onClick={() => {
-                                    setEventPokerSelections(current => {
-                                      const existing = current[player.id] || makeEmptyPokerSelection()
-                                      const next = { ...existing, [field]: !existing[field] }
-
-                                      if (field === 'threePutt' && next.threePutt) next.fourPutt = false
-                                      if (field === 'fourPutt' && next.fourPutt) next.threePutt = false
-
-                                      return { ...current, [player.id]: next }
-                                    })
-                                  }}
-                                >
-                                  {label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {getEventSideGame('wolf') && (
-                  <div className="event-game-standings-block">
-                    <div className="event-game-standings-heading">
-                      <strong>Wolf Standings</strong>
-                      <span>Points</span>
-                    </div>
-
-                    <div className="event-game-standings-list">
-                      {getEventWolfStandings().map((row, index) => (
-                        <div className="event-game-standing-row" key={row.player.id}>
-                          <span className="event-standing-rank">{index + 1}</span>
-                          <span className="event-standing-name">{row.player.name}</span>
-                          <strong>
-                            {row.points > 0 ? '+' : ''}
-                            {row.points}
-                          </strong>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {getEventSideGame('skins') && (
-                  <div className="event-game-standings-block">
-                    <div className="event-game-standings-heading">
-                      <strong>Skins Standings</strong>
-                      <span>
-                        {getSkinsSettings(eventSideRound).mode === 'team'
-                          ? 'Teams'
-                          : 'Skins won'}
-                      </span>
-                    </div>
-
-                    <div className="event-game-standings-list">
-                      {getEventSkinsStandings().map((row, index) => (
-                        <div className="event-game-standing-row" key={row.id}>
-                          <span className="event-standing-rank">{index + 1}</span>
-                          <span className="event-standing-name">{row.label}</span>
-                          <strong>
-                            {row.skins} {row.skins === 1 ? 'skin' : 'skins'}
-                          </strong>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {getEventSideGame('poker') && (
-                  <div className="event-game-standings-block event-poker-standings">
-                    <div className="event-game-standings-heading">
-                      <strong>3-Putt Poker Leaderboard</strong>
-                      <span>Live hands</span>
-                    </div>
-
-                    <div className="event-poker-leaderboard-list">
-                      {getEventPokerStandings().map(row => (
-                        <div className="event-poker-leader-row" key={row.player.id}>
-                          <span className="event-standing-rank">{row.rank}</span>
-
-                          <div className="event-poker-leader-main">
-                            <div className="event-poker-leader-name">
-                              <strong>{row.player.name}</strong>
-                              <span>
-                                {row.hand
-                                  ? row.hand.name
-                                  : 'No hand yet'}
-                                {' · '}
-                                {row.fines} {row.fines === 1 ? 'fine' : 'fines'}
-                              </span>
-                            </div>
-
-                            <div className="event-poker-cards" aria-label={`${row.player.name} cards`}>
-                              {row.cards.length ? (
-                                row.cards.map((card, cardIndex) => (
-                                  <span className="event-playing-card" key={`${row.player.id}-${card}-${cardIndex}`}>
-                                    {formatPokerCard(card)}
-                                  </span>
-                                ))
-                              ) : (
-                                <span className="event-no-cards">No cards yet</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="event-game-standings-block event-pot-standings">
-                  <div className="event-game-standings-heading">
-                    <strong>Group Live Pot</strong>
-                    <span>Combined</span>
-                  </div>
-
-                  <div className="event-live-pot-mini">
-                    {getEventPotPositions().map(position => (
-                      <div key={position.player.id}>
-                        <span>{position.player.name}</span>
-                        <strong>{formatMoney(position.total)}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {error && <div className="error-message">{error}</div>}
-
-            <button
-              className="primary-button create-button event-save-hole-button"
-              type="button"
-              onClick={saveEventHole}
-              disabled={eventScoreLoading}
-            >
-              {eventScoreLoading ? 'Saving...' : eventCurrentHole === 18 ? 'Finish Round' : 'Save Hole'}
-            </button>
-
-            <div className="event-hole-navigation">
-              <button
-                className="tertiary-button"
-                type="button"
-                disabled={eventCurrentHole <= 1 || eventScoreLoading}
-                onClick={() => goToEventHole(eventCurrentHole - 1)}
-              >
-                ← Previous
-              </button>
-              <button
-                className="tertiary-button"
-                type="button"
-                disabled={eventCurrentHole >= 18 || eventScoreLoading}
-                onClick={() => goToEventHole(eventCurrentHole + 1)}
-              >
-                Next →
-              </button>
-            </div>
-          </div>
-        </section>
-      </main>
+        <Sheet open={standingsOpen && hasSideGames} title="Group Pot" onClose={() => setStandingsOpen(false)}>
+          {groupPot}
+        </Sheet>
+      </Screen>
     )
   }
 
@@ -6838,614 +7303,411 @@ function formatMoney(value) {
     const playersWithScores = leaderboard.filter(player => player.thru > 0).length
 
     return (
-      <main className="app-shell">
-        <section className="create-shell event-shell event-live-shell">
-          <button
-            className="back-button"
-            onClick={() => setScreen(joinedEventGroup ? 'event-lobby' : 'join-event')}
-          >
-            ← Back
-          </button>
+      <Screen
+        onBack={() => setScreen(joinedEventGroup ? 'event-lobby' : 'join-event')}
+        footer={
+          joinedEventGroup ? (
+            <Button title="Return to Scoring" loading={eventScoreLoading} loadingTitle="Opening…" onClick={openEventScoring} />
+          ) : null
+        }
+      >
+        <div className="n-live-topbar">
+          <div>
+            <Eyebrow>LIVE · {joinedEvent.event_code}</Eyebrow>
+            <Heading>{joinedEvent.name}</Heading>
+          </div>
+          <span className="n-live-badge" aria-label="Live, updates automatically">
+            <span className="n-live-dot" />
+            LIVE
+          </span>
+        </div>
+        <Body muted>
+          {joinedEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'} · {joinedEvent.groups.length} group{joinedEvent.groups.length === 1 ? '' : 's'} · {playersWithScores} scoring
+        </Body>
 
-          <img src="/brand/the-pot-logo.png" alt="THE POT" className="brand-logo small-logo" />
-
-          {joinedEventGroup && (
-            <button
-              type="button"
-              className="primary-button event-return-to-scoring"
-              onClick={openEventScoring}
-              disabled={eventScoreLoading}
-            >
-              ← Return to Scoring
-            </button>
+        <SectionTitle title="Leaderboard" detail="Thru · To par" />
+        <Card>
+          {leaderboard.length === 0 ? (
+            <Body muted>No groups have entered yet.</Body>
+          ) : (
+            leaderboard.map(player => (
+              <Row
+                key={player.id}
+                rank={player.thru > 0 ? player.position : '—'}
+                label={player.display_name}
+                note={`Group ${player.group_number} · ${player.thru ? `thru ${player.thru}` : 'not started'}`}
+                value={formatEventToPar(player.toPar, player.thru)}
+                highlight={player.thru > 0 && String(player.position).replace('T', '') === '1'}
+              />
+            ))
           )}
+        </Card>
 
-          <div className="event-live-header">
-            <div>
-              <p className="eyebrow">LIVE · {joinedEvent.event_code}</p>
-              <h1>{joinedEvent.name}</h1>
-              <p className="intro">
-                {joinedEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'} · {joinedEvent.groups.length} group{joinedEvent.groups.length === 1 ? '' : 's'} · {playersWithScores} scoring
-              </p>
-            </div>
-            <div className="event-live-actions">
-              <div className="live-badge">
-                <span className="live-dot"></span>
-                LIVE
-              </div>
-
-              <button
-                type="button"
-                className="refresh-link"
-                onClick={async () => {
-                  try {
-                    setEventLoading(true)
-                    await refreshEvent(joinedEvent.id)
-                  } finally {
-                    setEventLoading(false)
-                  }
-                }}
-                disabled={eventLoading}
-              >
-                <svg className="refresh-link-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M20 6v5h-5" />
-                  <path d="M19.2 15a8 8 0 1 1-1.7-8.7L20 8.5" />
-                </svg>
-                <span>{eventLoading ? 'Refreshing...' : 'Refresh'}</span>
-              </button>
-
-              <button
-                type="button"
-                className="refresh-link"
-                onClick={() => shareEvent(joinedEvent.event_code)}
-              >
-                <svg className="event-share-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="18" cy="5" r="3" />
-                  <circle cx="6" cy="12" r="3" />
-                  <circle cx="18" cy="19" r="3" />
-                  <path d="m8.6 10.7 6.8-4.1M8.6 13.3l6.8 4.1" />
-                </svg>
-                <span>Share</span>
-              </button>
-            </div>
-          </div>
-
-          {shareStatus && <p className="share-status event-share-status">{shareStatus}</p>}
-
-          <div className="event-leaderboard-card">
-            <div className="event-leaderboard-head">
-              <span>Pos</span>
-              <span>Golfer</span>
-              <span>Thru</span>
-              <span>Score</span>
-            </div>
-
-            {leaderboard.length === 0 ? (
-              <div className="event-leaderboard-empty">
-                No groups have entered yet.
-              </div>
-            ) : (
-              leaderboard.map(player => (
-                <div
-                  className={player.thru > 0 ? 'event-leaderboard-row' : 'event-leaderboard-row not-started'}
-                  key={player.id}
-                >
-                  <strong className="event-position">
-                    {player.thru > 0 ? player.position : '—'}
-                  </strong>
-                  <div className="event-leaderboard-player">
-                    <strong>{player.display_name}</strong>
-                    <span>Group {player.group_number}</span>
-                  </div>
-                  <span>{player.thru || '—'}</span>
-                  <strong className="event-to-par">
-                    {formatEventToPar(player.toPar, player.thru)}
-                  </strong>
-                </div>
-              ))
-            )}
-          </div>
-
-          <p className="event-live-footnote">
-            Scores update automatically as each group locks in a hole.
-          </p>
-        </section>
-      </main>
+        <Button title="Share Event" variant="secondary" onClick={() => shareEvent(joinedEvent.event_code)} />
+        {shareStatus && <Body muted small className="n-center">{shareStatus}</Body>}
+        <Button
+          title={eventLoading ? 'Refreshing…' : 'Refresh'}
+          variant="ghost"
+          disabled={eventLoading}
+          onClick={async () => {
+            try {
+              setEventLoading(true)
+              await refreshEvent(joinedEvent.id)
+            } finally {
+              setEventLoading(false)
+            }
+          }}
+        />
+        <Body muted small className="n-center">Scores update automatically as each group locks in a hole.</Body>
+      </Screen>
     )
   }
 
   if (screen === 'profile-setup') {
     return (
-      <main className="app-shell">
-        <section className="create-shell account-shell">
-          <button
-            className="back-button"
-            onClick={() => {
-              setError('')
-              setScreen('home')
-            }}
-          >
-            ← Back
-          </button>
-
-          <img
-            src="/brand/the-pot-logo.png"
-            alt="THE POT"
-            className="brand-logo small-logo"
+      <Screen
+        onBack={() => {
+          setError('')
+          setScreen(userProfile ? 'profile' : 'home')
+        }}
+        footer={
+          <Button
+            title={userProfile ? 'Save Name' : 'Create My Profile'}
+            loading={authLoading}
+            onClick={saveProfile}
           />
-
-          <div className="create-header">
-            <p className="eyebrow">MY PROFILE</p>
-            <h1>Make it official.</h1>
-            <p className="intro">
-              Add your name and you’re in. No login required.
-            </p>
-          </div>
-
-          <div className="form-card account-card">
-            <label>
-              Display name
-              <input
-                type="text"
-                autoComplete="name"
-                placeholder="Ben"
-                value={profileName}
-                onChange={e => setProfileName(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') saveProfile()
-                }}
-              />
-            </label>
-
-            <p className="profile-device-note">
-              Your profile stays on this device for now.
-            </p>
-
-            {error && <div className="error-message">{error}</div>}
-
-            <button
-              type="button"
-              className="primary-button"
-              onClick={saveProfile}
-              disabled={authLoading}
-            >
-              {authLoading ? 'Saving...' : 'Create Profile'}
-            </button>
-          </div>
-        </section>
-      </main>
+        }
+      >
+        <Eyebrow>MY PROFILE</Eyebrow>
+        <Heading>Make it official.</Heading>
+        <Body muted>Add your name and you’re in. No login required.</Body>
+        <Field
+          label="DISPLAY NAME"
+          type="text"
+          autoComplete="name"
+          placeholder="Ben"
+          value={profileName}
+          onChange={e => setProfileName(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') saveProfile()
+          }}
+        />
+        <Body muted small>Your profile stays on this device for now.</Body>
+        <ErrorText>{error}</ErrorText>
+      </Screen>
     )
   }
 
   if (screen === 'profile') {
+    const golferCode = userProfile?.golfer_code || ''
+    const copyGolferCode = async () => {
+      try {
+        await navigator.clipboard.writeText(golferCode)
+        setShareStatus('Golfer code copied')
+      } catch {
+        setShareStatus(golferCode)
+      }
+    }
+    const shareGolferCode = async () => {
+      const text = `My THE POT golfer code is ${golferCode}`
+      try {
+        if (navigator.share) {
+          await navigator.share({ title: 'THE POT', text })
+          return
+        }
+        await copyGolferCode()
+      } catch (err) {
+        if (err?.name !== 'AbortError') await copyGolferCode()
+      }
+    }
+
     return (
-      <main className="app-shell">
-        <section className="create-shell account-shell">
-          <button
-            className="back-button"
+      <Screen
+        onBack={() => {
+          setError('')
+          setShareStatus('')
+          setScreen('home')
+        }}
+      >
+        <Eyebrow>MY PROFILE</Eyebrow>
+        <Heading>{userProfile?.display_name || 'THE POT golfer'}</Heading>
+        <Body muted>Your rounds, your regulars and your place on the table.</Body>
+
+        <Card className="n-card--center profile-code-card">
+          <Eyebrow>YOUR GOLFER CODE</Eyebrow>
+          <div className="n-code-big">{golferCode || '—'}</div>
+          <Body muted className="n-center">
+            Share your code with the group once. After that, your rounds and results follow you no matter who keeps score.
+          </Body>
+          <div className="n-split profile-code-actions">
+            <Button title="Copy" variant="secondary" onClick={copyGolferCode} disabled={!golferCode} />
+            <Button title="Share" variant="secondary" onClick={shareGolferCode} disabled={!golferCode} />
+          </div>
+          {shareStatus && <Body muted small className="n-center">{shareStatus}</Body>}
+        </Card>
+
+        <div className="n-split">
+          <Button
+            title={seasonLoading ? 'Loading…' : 'History'}
+            variant="secondary"
+            onClick={() => openSeasonScreen('history')}
+            disabled={seasonLoading}
+          />
+          <Button
+            title="Standings"
+            variant="secondary"
+            onClick={() => openSeasonScreen('standings')}
+            disabled={seasonLoading}
+          />
+        </div>
+
+        <SectionTitle title="Your golf people" />
+        <Card>
+          <NavRow
+            title="My Golfers"
+            detail="Add friends by golfer code, or guests"
             onClick={() => {
               setError('')
-              setScreen('home')
+              setScreen('golfers')
             }}
-          >
-            ← Back
-          </button>
-
-          <img
-            src="/brand/the-pot-logo.png"
-            alt="THE POT"
-            className="brand-logo small-logo"
           />
+          <NavRow
+            title="Line-ups"
+            detail="Save your usual group for quick setup"
+            onClick={() => {
+              setError('')
+              setScreen('lineups')
+            }}
+          />
+          <NavRow
+            title="Crews"
+            detail="Groups you compare on the Standings table"
+            onClick={() => {
+              setError('')
+              setScreen('crews')
+            }}
+          />
+        </Card>
 
-          <div className="create-header">
-            <p className="eyebrow">MY PROFILE</p>
-            <h1>{userProfile?.display_name || 'THE POT golfer'}</h1>
-            <p className="intro">
-              Your rounds, your regulars and your place on the table.
-            </p>
+        <SectionTitle title="Account" />
+        <Button
+          title="Edit Name"
+          variant="secondary"
+          onClick={() => {
+            setError('')
+            setProfileName(userProfile?.display_name || '')
+            setScreen('profile-setup')
+          }}
+        />
+        <ErrorText>{error}</ErrorText>
+      </Screen>
+    )
+  }
+
+  if (screen === 'golfers') {
+    return (
+      <Screen onBack={() => { setError(''); setScreen('profile') }}>
+        <Eyebrow>MY PROFILE</Eyebrow>
+        <Heading>My Golfers</Heading>
+        <Body muted small>Add a friend by their golfer code, or add a guest, so they’re ready to pick for a round.</Body>
+        <Card>
+          {savedGolfers.length === 0 && <Body muted>No golfers yet.</Body>}
+          {savedGolfers.map(golfer => (
+            <Row
+              key={golfer.id}
+              label={golfer.display_name}
+              note={golfer.linked_profile_id ? 'Linked by golfer code' : 'Guest'}
+            />
+          ))}
+        </Card>
+        <Field
+          label="FRIEND’S GOLFER CODE"
+          type="text"
+          placeholder="Golfer code"
+          autoCapitalize="characters"
+          value={newGolferCode}
+          onChange={e => setNewGolferCode(e.target.value.toUpperCase())}
+          onKeyDown={e => {
+            if (e.key === 'Enter') linkSavedGolferByCode()
+          }}
+        />
+        <Button title="Add Friend" variant="secondary" loading={golfersLoading} loadingTitle="Linking…" onClick={linkSavedGolferByCode} />
+        <Field
+          label="GUEST NAME"
+          type="text"
+          placeholder="Guest golfer name"
+          value={newGolferName}
+          onChange={e => setNewGolferName(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') addSavedGolfer()
+          }}
+        />
+        <Button title="Add Guest" variant="secondary" loading={golfersLoading} onClick={addSavedGolfer} />
+        <ErrorText>{error}</ErrorText>
+      </Screen>
+    )
+  }
+
+  if (screen === 'lineups') {
+    return (
+      <Screen onBack={() => { setError(''); setScreen('profile') }}>
+        <Eyebrow>MY PROFILE</Eyebrow>
+        <Heading>Line-ups</Heading>
+        <Body muted small>Save your usual line-up, then load everyone in one tap when you create a round.</Body>
+        {savedGroups.map(group => (
+          <Card key={group.id}>
+            <Heading as="h3" size="md">{group.name}</Heading>
+            <Body muted>{(group.members || []).map(member => member.display_name).join(' · ')}</Body>
+            <Button title="Start Round" onClick={() => loadSavedGroup(group, true)} />
+            <Button title="Remove" variant="ghost" onClick={() => removeSavedGroup(group)} disabled={groupsLoading} />
+          </Card>
+        ))}
+        <Card>
+          <Field
+            label="NEW LINE-UP NAME"
+            type="text"
+            placeholder="e.g. Saturday Crew"
+            value={newGroupName}
+            onChange={e => setNewGroupName(e.target.value)}
+          />
+          <Body muted small>Pick 2 to 4 golfers ({newGroupSelections.length} picked)</Body>
+          <div className="n-pill-wrap">
+            {getGroupChoices().map(choice => (
+              <Pill
+                key={choice.key}
+                selected={newGroupSelections.includes(choice.key)}
+                onClick={() => toggleNewGroupMember(choice.key)}
+              >
+                {choice.display_name} · {choice.label}
+              </Pill>
+            ))}
           </div>
+          <ErrorText>{error}</ErrorText>
+          <Button title="Save Line-up" variant="secondary" loading={groupsLoading} onClick={createSavedGroup} />
+        </Card>
+      </Screen>
+    )
+  }
 
-          <div className="form-card account-card profile-summary-card">
-            <div className="profile-summary-row">
-              <span>Name</span>
-              <strong>{userProfile?.display_name}</strong>
-            </div>
-            <div className="profile-summary-row">
-              <span>This device</span>
-              <strong>Profile saved</strong>
-            </div>
-            <div className="profile-summary-row golfer-code-row">
-              <span>Golfer code</span>
-              <strong>{userProfile?.golfer_code || '—'}</strong>
-            </div>
-            <p className="golfer-code-help">
-              Share your code with the group once. After that, your rounds and results follow you no matter who keeps score.
-            </p>
-
-            <div className="my-golfers-section">
-              <div className="my-golfers-heading">
-                <div>
-                  <p className="eyebrow">MY GOLFERS</p>
-                  <h2>Add golfers you play with</h2>
+  if (screen === 'crews') {
+    return (
+      <Screen onBack={() => { setError(''); setScreen('profile') }}>
+        <Eyebrow>MY PROFILE</Eyebrow>
+        <Heading>Crews</Heading>
+        <Body muted small>Each crew shows up as a filter on the Standings screen. Only friends added by golfer code can join.</Body>
+        {golfGroups.map(group => {
+          const isOwner = group.created_by === userProfile?.id
+          const addableChoices = getGolfGroupChoices().filter(
+            choice => !group.members.some(member => member.profile_id === choice.profile_id)
+          )
+          return (
+            <Card key={group.id}>
+              <Heading as="h3" size="md">{group.name}</Heading>
+              {group.members.map(member => (
+                <div key={member.profile_id} className="n-row">
+                  <div className="n-row-label">
+                    <strong>
+                      {member.display_name}
+                      {member.profile_id === group.created_by ? ' · Owner' : ''}
+                    </strong>
+                  </div>
+                  {isOwner && member.profile_id !== group.created_by && (
+                    <Button
+                      title="Remove"
+                      variant="ghost"
+                      className="n-button--small"
+                      onClick={() => removeGolfGroupMember(group, member.profile_id)}
+                      disabled={golfGroupsLoading}
+                    />
+                  )}
                 </div>
-              </div>
-
-              <p className="my-golfers-empty">
-                Link a THE POT golfer or add a guest so they&rsquo;re ready to pick when you build a saved group below.
-              </p>
-
-              <div className="golfer-link-card">
-                <div className="golfer-link-copy">
-                  <strong>Link a THE POT golfer</strong>
-                  <span>Got their golfer code? Link them once and their results stay with them.</span>
-                </div>
-                <div className="add-golfer-row">
-                  <input
-                    type="text"
-                    placeholder="Golfer code"
-                    value={newGolferCode}
-                    onChange={e => setNewGolferCode(e.target.value.toUpperCase())}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') linkSavedGolferByCode()
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="secondary-button add-golfer-button"
-                    onClick={linkSavedGolferByCode}
-                    disabled={golfersLoading}
-                  >
-                    {golfersLoading ? 'Linking...' : 'Link'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="golfer-guest-card">
-                <div className="golfer-link-copy">
-                  <strong>Add a guest</strong>
-                  <span>No code? No problem. Add their name and get on with the round.</span>
-                </div>
-                <div className="add-golfer-row">
-                  <input
-                    type="text"
-                    placeholder="Guest golfer name"
-                    value={newGolferName}
-                    onChange={e => setNewGolferName(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') addSavedGolfer()
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="secondary-button add-golfer-button"
-                    onClick={addSavedGolfer}
-                    disabled={golfersLoading}
-                  >
-                    {golfersLoading ? 'Saving...' : '+ Guest'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="saved-groups-section">
-              <div className="my-golfers-heading">
-                <div>
-                  <p className="eyebrow">SAVED GROUPS</p>
-                  <h2>Your regular groups</h2>
-                </div>
-                <span>{savedGroups.length}</span>
-              </div>
-
-              {savedGroups.length > 0 ? (
-                <div className="saved-groups-list">
-                  {savedGroups.map(group => (
-                    <div key={group.id} className="saved-group-card">
-                      <div className="saved-group-topline">
-                        <div>
-                          <strong>{group.name}</strong>
-                          <span>
-                            {(group.members || []).map(member => member.display_name).join(' · ')}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="golfer-remove-button"
-                          onClick={() => removeSavedGroup(group)}
-                          disabled={groupsLoading}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        className="primary-button group-use-button"
-                        onClick={() => loadSavedGroup(group, true)}
-                      >
-                        Start Round
-                      </button>
-                    </div>
+              ))}
+              {isOwner && addableChoices.length > 0 && (
+                <div className="n-pill-wrap">
+                  {addableChoices.map(choice => (
+                    <Pill
+                      key={choice.profile_id}
+                      onClick={() => addGolfGroupMember(group, choice.profile_id)}
+                      disabled={golfGroupsLoading}
+                    >
+                      + {choice.display_name}
+                    </Pill>
                   ))}
                 </div>
-              ) : (
-                <p className="my-golfers-empty">
-                  Save the usual lineup and load everyone in one tap.
-                </p>
               )}
-
-              <div className="group-builder-card">
-                <div className="golfer-link-copy">
-                  <strong>Create a saved group</strong>
-                  <span>Pick 2–4 golfers and give the group a name.</span>
-                </div>
-
-                <input
-                  type="text"
-                  placeholder="Group name — e.g. Saturday Crew"
-                  value={newGroupName}
-                  onChange={e => setNewGroupName(e.target.value)}
-                />
-
-                <div className="group-member-picker">
-                  {getGroupChoices().map(choice => {
-                    const selected = newGroupSelections.includes(choice.key)
-
-                    return (
-                      <button
-                        key={choice.key}
-                        type="button"
-                        className={selected ? 'group-member-chip selected' : 'group-member-chip'}
-                        onClick={() => toggleNewGroupMember(choice.key)}
-                      >
-                        {choice.display_name} · {choice.label}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  className="primary-button group-save-button"
-                  onClick={createSavedGroup}
-                  disabled={groupsLoading}
+              {isOwner && (
+                <Button title="Remove Crew" variant="ghost" onClick={() => removeGolfGroup(group)} disabled={golfGroupsLoading} />
+              )}
+            </Card>
+          )
+        })}
+        <Card>
+          <Field
+            label="NEW CREW NAME"
+            type="text"
+            placeholder="e.g. Saturday Morning Group"
+            value={newGolfGroupName}
+            onChange={e => setNewGolfGroupName(e.target.value)}
+          />
+          <div className="n-pill-wrap">
+            {getGolfGroupChoices()
+              .filter(choice => choice.profile_id !== userProfile?.id)
+              .map(choice => (
+                <Pill
+                  key={choice.profile_id}
+                  selected={newGolfGroupSelections.includes(choice.profile_id)}
+                  onClick={() => toggleNewGolfGroupMember(choice.profile_id)}
                 >
-                  {groupsLoading ? 'Saving...' : 'Save Group'}
-                </button>
-              </div>
-            </div>
-
-            <div className="saved-groups-section golf-groups-section">
-              <div className="my-golfers-heading">
-                <div>
-                  <p className="eyebrow">GOLF GROUPS</p>
-                  <h2>Your crews</h2>
-                </div>
-                <span>{golfGroups.length}</span>
-              </div>
-
-              <p className="my-golfers-empty golf-groups-intro">
-                Manage who&rsquo;s in each crew here — their standings show up as a filter on the Standings screen.
-              </p>
-
-              {golfGroups.length > 0 ? (
-                <div className="saved-groups-list">
-                  {golfGroups.map(group => {
-                    const isOwner = group.created_by === userProfile?.id
-                    const addableChoices = getGolfGroupChoices().filter(
-                      choice => !group.members.some(member => member.profile_id === choice.profile_id)
-                    )
-
-                    return (
-                      <div key={group.id} className="saved-group-card">
-                        <div className="saved-group-topline">
-                          <div>
-                            <strong>{group.name}</strong>
-                            <span>{group.members.length} {group.members.length === 1 ? 'golfer' : 'golfers'}</span>
-                          </div>
-                          {isOwner && (
-                            <button
-                              type="button"
-                              className="golfer-remove-button"
-                              onClick={() => removeGolfGroup(group)}
-                              disabled={golfGroupsLoading}
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="saved-golfers-list golf-group-members">
-                          {group.members.map(member => (
-                            <div key={member.profile_id} className="saved-golfer-row">
-                              <div className="saved-golfer-identity">
-                                <strong>{member.display_name}</strong>
-                                {member.profile_id === group.created_by && (
-                                  <span className="golfer-status linked">Creator</span>
-                                )}
-                              </div>
-                              {isOwner && member.profile_id !== group.created_by && (
-                                <button
-                                  type="button"
-                                  className="golfer-remove-button"
-                                  onClick={() => removeGolfGroupMember(group, member.profile_id)}
-                                  disabled={golfGroupsLoading}
-                                >
-                                  Remove
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-
-                        {isOwner && addableChoices.length > 0 && (
-                          <select
-                            className="golf-group-add-select"
-                            value=""
-                            onChange={e => {
-                              if (e.target.value) addGolfGroupMember(group, e.target.value)
-                            }}
-                            disabled={golfGroupsLoading}
-                          >
-                            <option value="">+ Add golfer</option>
-                            {addableChoices.map(choice => (
-                              <option key={choice.profile_id} value={choice.profile_id}>
-                                {choice.display_name}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              ) : null}
-
-              <div className="group-builder-card">
-                <div className="golfer-link-copy">
-                  <strong>Create a golf group</strong>
-                  <span>Name it and pick who&rsquo;s in &mdash; you&rsquo;re always included.</span>
-                </div>
-
-                <input
-                  type="text"
-                  placeholder="Group name — e.g. Saturday Morning Group"
-                  value={newGolfGroupName}
-                  onChange={e => setNewGolfGroupName(e.target.value)}
-                />
-
-                <div className="group-member-picker">
-                  {getGolfGroupChoices()
-                    .filter(choice => choice.profile_id !== userProfile?.id)
-                    .map(choice => {
-                      const selected = newGolfGroupSelections.includes(choice.profile_id)
-
-                      return (
-                        <button
-                          key={choice.profile_id}
-                          type="button"
-                          className={selected ? 'group-member-chip selected' : 'group-member-chip'}
-                          onClick={() => toggleNewGolfGroupMember(choice.profile_id)}
-                        >
-                          {choice.display_name}
-                        </button>
-                      )
-                    })}
-                </div>
-
-                <button
-                  type="button"
-                  className="primary-button group-save-button"
-                  onClick={createGolfGroup}
-                  disabled={golfGroupsLoading}
-                >
-                  {golfGroupsLoading ? 'Saving...' : 'Save Group'}
-                </button>
-              </div>
-            </div>
-
-            <div className="profile-season-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => openSeasonScreen('history')}
-                disabled={seasonLoading}
-              >
-                {seasonLoading ? 'Loading...' : 'Round History'}
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => openSeasonScreen('standings')}
-                disabled={seasonLoading}
-              >
-                {seasonYear} Standings
-              </button>
-            </div>
-
-            {error && <div className="error-message">{error}</div>}
-
-            <button
-              type="button"
-              className="primary-button"
-              onClick={openCreateRound}
-            >
-              Start a Round
-            </button>
-
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => setScreen('home')}
-            >
-              Done
-            </button>
-
-            <button
-              type="button"
-              className="account-link-button"
-              onClick={() => {
-                setError('')
-                setProfileName(userProfile?.display_name || '')
-                setScreen('profile-setup')
-              }}
-            >
-              Edit Name
-            </button>
+                  {choice.display_name}
+                </Pill>
+              ))}
           </div>
-        </section>
-      </main>
+          <ErrorText>{error}</ErrorText>
+          <Button title="Create Crew" variant="secondary" loading={golfGroupsLoading} onClick={createGolfGroup} />
+        </Card>
+      </Screen>
     )
   }
 
   if (screen === 'history') {
     const totalPoints = roundHistory.reduce((sum, row) => sum + Number(row.season_points || 0), 0)
     const totalPot = roundHistory.reduce((sum, row) => sum + Number(row.pot_total || 0), 0)
-    const wins = roundHistory.filter(row => Number(row.final_position) === 1).length
+    const ordinal = n => (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th')
 
     return (
-      <main className="app-shell">
-        <section className="create-shell account-shell">
-          <button className="back-button" onClick={() => setScreen('profile')}>← Back</button>
-          <img src="/brand/the-pot-logo.png" alt="THE POT" className="brand-logo small-logo" />
+      <Screen onBack={() => setScreen('profile')}>
+        <Eyebrow>ROUND HISTORY</Eyebrow>
+        <Heading>{seasonYear} rounds.</Heading>
+        <Body muted>Every completed round. Every win, loss and dollar.</Body>
 
-          <div className="create-header">
-            <p className="eyebrow">ROUND HISTORY</p>
-            <h1>{seasonYear} rounds.</h1>
-            <p className="intro">Every completed round. Every win, loss and dollar.</p>
-          </div>
+        <div className="n-stat-strip">
+          <Card className="n-card--center"><Eyebrow>Rounds</Eyebrow><span className="n-stat">{roundHistory.length}</span></Card>
+          <Card className="n-card--center"><Eyebrow>Points</Eyebrow><span className="n-stat">{totalPoints.toFixed(totalPoints % 1 ? 1 : 0)}</span></Card>
+          <Card className="n-card--center"><Eyebrow>Net pot</Eyebrow><span className="n-stat">{formatMoney(totalPot)}</span></Card>
+        </div>
 
-          <div className="form-card season-screen-card">
-            <div className="season-summary-strip">
-              <div className="season-summary-stat"><span>Rounds</span><strong>{roundHistory.length}</strong></div>
-              <div className="season-summary-stat"><span>Points</span><strong>{totalPoints.toFixed(totalPoints % 1 ? 1 : 0)}</strong></div>
-              <div className="season-summary-stat"><span>Net Pot</span><strong>{formatMoney(totalPot)}</strong></div>
-            </div>
+        <Card>
+          {roundHistory.length > 0 ? (
+            roundHistory.map(row => {
+              const roundInfo = Array.isArray(row.rounds) ? row.rounds[0] : row.rounds
+              const points = Number(row.season_points || 0)
+              return (
+                <Row
+                  key={`${row.round_id}:${row.profile_id}`}
+                  label={`Round ${roundInfo?.round_code || '—'}`}
+                  note={`${formatHistoryDate(row.completed_at)} · ${row.player_count} players · ${row.is_tie ? 'T' : ''}${row.final_position}${ordinal(Number(row.final_position))} · +${points.toFixed(points % 1 ? 1 : 0)} pts`}
+                  value={formatMoney(row.pot_total)}
+                  highlight={Number(row.pot_total) > 0}
+                />
+              )
+            })
+          ) : (
+            <Body muted>Nothing on the card yet. Finish a round and it’ll show up here.</Body>
+          )}
+        </Card>
 
-            {roundHistory.length > 0 ? (
-              <div className="history-list">
-                {roundHistory.map(row => {
-                  const roundInfo = Array.isArray(row.rounds) ? row.rounds[0] : row.rounds
-                  return (
-                    <div key={`${row.round_id}:${row.profile_id}`} className="history-row">
-                      <div className="history-main">
-                        <strong>Round {roundInfo?.round_code || '—'}</strong>
-                        <span>{formatHistoryDate(row.completed_at)} · {row.player_count} players · {row.is_tie ? 'T' : ''}{row.final_position}{row.final_position === 1 ? 'st' : row.final_position === 2 ? 'nd' : row.final_position === 3 ? 'rd' : 'th'}</span>
-                      </div>
-                      <div className="history-result">
-                        <strong>{formatMoney(row.pot_total)}</strong>
-                        <span>+{Number(row.season_points || 0).toFixed(Number(row.season_points || 0) % 1 ? 1 : 0)} pts</span>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : (
-              <p className="season-empty">Nothing on the card yet. Finish a round and it’ll show up here.</p>
-            )}
-
-            <button type="button" className="secondary-button" onClick={() => openSeasonScreen('standings')}>View {seasonYear} Standings</button>
-          </div>
-        </section>
-      </main>
+        <Button title={`View ${seasonYear} Standings`} variant="secondary" onClick={() => openSeasonScreen('standings')} />
+      </Screen>
     )
   }
 
@@ -7457,837 +7719,208 @@ function formatMoney(value) {
 
     const myStandingIndex = displayedStandings.findIndex(row => row.profile_id === userProfile?.id)
     const myStanding = myStandingIndex >= 0 ? displayedStandings[myStandingIndex] : null
+    const pts = value => value.toFixed(value % 1 ? 1 : 0)
 
     return (
-      <main className="app-shell">
-        <section className="create-shell account-shell">
-          <button className="back-button" onClick={() => setScreen('profile')}>← Back</button>
-          <img src="/brand/the-pot-logo.png" alt="THE POT" className="brand-logo small-logo" />
+      <Screen onBack={() => setScreen(userProfile ? 'profile' : 'home')}>
+        <Eyebrow>THE POT SEASON</Eyebrow>
+        <Heading>{activeGolfGroup ? activeGolfGroup.name : `${seasonYear} Standings.`}</Heading>
+        <Body muted>Every round counts. Stack points across the season and see who finishes on top.</Body>
 
-          <div className="create-header">
-            <p className="eyebrow">THE POT SEASON</p>
-            <h1>{activeGolfGroup ? activeGolfGroup.name : `${seasonYear} Standings.`}</h1>
-            <p className="intro">Every round counts. Stack points across the season and see who finishes on top.</p>
+        {golfGroups.length > 0 && (
+          <div className="n-pill-wrap">
+            <Pill selected={!selectedGolfGroupId} onClick={() => setSelectedGolfGroupId('')}>All Golfers</Pill>
+            {golfGroups.map(group => (
+              <Pill key={group.id} selected={selectedGolfGroupId === group.id} onClick={() => setSelectedGolfGroupId(group.id)}>
+                {group.name}
+              </Pill>
+            ))}
           </div>
+        )}
 
-          <div className="form-card season-screen-card">
-            {golfGroups.length > 0 && (
-              <div className="standings-group-picker">
-                <button
-                  type="button"
-                  className={!selectedGolfGroupId ? 'standings-group-chip active' : 'standings-group-chip'}
-                  onClick={() => setSelectedGolfGroupId('')}
-                >
-                  All Golfers
-                </button>
-                {golfGroups.map(group => (
-                  <button
-                    key={group.id}
-                    type="button"
-                    className={selectedGolfGroupId === group.id ? 'standings-group-chip active' : 'standings-group-chip'}
-                    onClick={() => setSelectedGolfGroupId(group.id)}
-                  >
-                    {group.name}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {myStanding && (
-              <div className="season-summary-strip">
-                <div className="season-summary-stat"><span>Your Rank</span><strong>#{myStandingIndex + 1}</strong></div>
-                <div className="season-summary-stat"><span>Points</span><strong>{myStanding.points.toFixed(myStanding.points % 1 ? 1 : 0)}</strong></div>
-                <div className="season-summary-stat"><span>Wins</span><strong>{myStanding.wins}</strong></div>
-              </div>
-            )}
-
-            {displayedStandings.length > 0 ? (
-              <>
-                <div className="standings-header">
-                  <span>#</span><span>Golfer</span><span>Rnds</span><span>Pts</span><span className="standings-net-column">Net Pot</span>
-                </div>
-                <div className="standings-list">
-                  {displayedStandings.map((row, index) => (
-                    <div key={row.profile_id} className="standings-row">
-                      <div className="standings-rank">{index + 1}</div>
-                      <div className="standings-golfer">
-                        <strong>{row.display_name}{row.profile_id === userProfile?.id ? ' · You' : ''}</strong>
-                        <span>{row.wins} {row.wins === 1 ? 'win' : 'wins'}</span>
-                      </div>
-                      <div className="standings-number">{row.rounds}</div>
-                      <div className="standings-number standings-points">{row.points.toFixed(row.points % 1 ? 1 : 0)}</div>
-                      <div className="standings-number standings-net-column">{formatMoney(row.netPot)}</div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="season-empty">
-                {activeGolfGroup
-                  ? 'No one in this group has finished a round yet.'
-                  : 'The table’s empty. Finish the first round and set the benchmark.'}
-              </p>
-            )}
-
-            <p className="season-rules-note">How points work: 4 players — 100 / 70 / 50 / 30; 3 players — 100 / 65 / 40; 2 players — 100 / 50. Tied positions split the points for those places evenly.</p>
-            <button type="button" className="secondary-button" onClick={() => openSeasonScreen('history')}>View My Round History</button>
+        {myStanding && (
+          <div className="n-stat-strip">
+            <Card className="n-card--center"><Eyebrow>Your rank</Eyebrow><span className="n-stat">#{myStandingIndex + 1}</span></Card>
+            <Card className="n-card--center"><Eyebrow>Points</Eyebrow><span className="n-stat">{pts(myStanding.points)}</span></Card>
+            <Card className="n-card--center"><Eyebrow>Wins</Eyebrow><span className="n-stat">{myStanding.wins}</span></Card>
           </div>
-        </section>
-      </main>
+        )}
+
+        <Card>
+          {displayedStandings.length > 0 ? (
+            displayedStandings.map((row, index) => (
+              <Row
+                key={row.profile_id}
+                rank={index + 1}
+                label={`${row.display_name}${row.profile_id === userProfile?.id ? ' · You' : ''}`}
+                note={`${row.rounds} ${row.rounds === 1 ? 'round' : 'rounds'} · ${row.wins} ${row.wins === 1 ? 'win' : 'wins'} · ${formatMoney(row.netPot)}`}
+                value={`${pts(row.points)} pts`}
+                highlight={index === 0}
+              />
+            ))
+          ) : (
+            <Body muted>
+              {activeGolfGroup
+                ? 'No one in this group has finished a round yet.'
+                : 'The table’s empty. Finish the first round and set the benchmark.'}
+            </Body>
+          )}
+        </Card>
+
+        <Body muted small>How points work: 4 players — 100 / 70 / 50 / 30; 3 players — 100 / 65 / 40; 2 players — 100 / 50. Tied positions split the points for those places evenly.</Body>
+        {userProfile && (
+          <Button title="View My Round History" variant="secondary" onClick={() => openSeasonScreen('history')} />
+        )}
+      </Screen>
     )
   }
 
   if (screen === 'join') {
     return (
-      <main className="app-shell">
-        <section className="create-shell">
-          <button className="back-button" onClick={() => setScreen('home')}>
-            ← Back
-          </button>
-
-          <img
-            src="/brand/the-pot-logo.png"
-            alt="THE POT"
-            className="brand-logo small-logo"
-          />
-
-          <div className="create-header">
-            <p className="eyebrow">JOIN ROUND</p>
-            <h1>Find the pot.</h1>
-          </div>
-
-          <div className="form-card">
-            <label className="code-label">
-              Round Code
-              <input
-                className="join-code-input"
-                value={joinCode}
-                onChange={e =>
-                  setJoinCode(
-                    e.target.value
-                      .toUpperCase()
-                      .replace(/[^A-Z0-9]/g, '')
-                      .slice(0, 4)
-                  )
-                }
-                placeholder="7K3P"
-                maxLength={4}
-                autoFocus
-              />
-            </label>
-
-            {error && (
-              <div className="error-message">
-                {error}
-              </div>
-            )}
-
-            <button
-              className="primary-button create-button"
-              onClick={joinRound}
-              disabled={loading}
-            >
-              {loading ? 'Finding Round...' : 'Join Round'}
-            </button>
-          </div>
-        </section>
-      </main>
+      <Screen
+        onBack={() => {
+          setError('')
+          setScreen('home')
+        }}
+      >
+        <Eyebrow>JOIN ROUND</Eyebrow>
+        <Heading>Find the pot.</Heading>
+        <Body muted>Enter the code from the scorer to follow the round live.</Body>
+        <Field
+          label="ROUND CODE"
+          inputClassName="n-input--code"
+          value={joinCode}
+          onChange={e =>
+            setJoinCode(
+              e.target.value
+                .toUpperCase()
+                .replace(/[^A-Z0-9]/g, '')
+                .slice(0, 4)
+            )
+          }
+          onKeyDown={e => {
+            if (e.key === 'Enter') joinRound()
+          }}
+          placeholder="7K3P"
+          maxLength={4}
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoFocus
+        />
+        <ErrorText>{error}</ErrorText>
+        <Button title="Join Round" loading={loading} loadingTitle="Finding Round…" onClick={joinRound} />
+      </Screen>
     )
   }
 
   if (screen === 'joined' && joinedRound) {
     return (
-      <main className="app-shell">
-        <section className="create-shell">
-          <img
-            src="/brand/the-pot-logo.png"
-            alt="THE POT"
-            className="brand-logo small-logo"
-          />
-
-          <div className="success-card">
-            <p className="eyebrow">ROUND FOUND</p>
-
-            <h1 className="round-code">
-              {joinedRound.round_code}
-            </h1>
-
-            <p className="success-copy">
-              You’re in. Follow the round live as the scores come in.
-            </p>
-
-            <div className="player-list">
-              {joinedRound.players.map(player => (
-                <div key={player.id} className="player-pill">
-                  {player.name}
-                </div>
-              ))}
-            </div>
-
-            <div className="joined-games">
-              {joinedRound.games.map(game => (
-                <div key={game.id} className="joined-game">
-                  {game.game_type === 'wolf' && 'Wolf'}
-                  {game.game_type === 'skins' && 'Skins'}
-                  {game.game_type === 'poker' && '3-Putt Poker'}
-                  {game.game_type === 'matchplay' && 'Team Matchplay'}
-                </div>
-              ))}
-            </div>
-
-            <p className="success-copy">
-              Starting Hole: {joinedRound.starting_hole}
-            </p>
-            
-            <button
-              className="primary-button"
-              onClick={() => openLiveViewer()}
-              disabled={loading}
-            >
-              {loading ? 'Loading...' : 'View Live Round'}
-            </button>
-          </div>
-        </section>
-      </main>
+      <Screen onBack={() => setScreen('join')}>
+        <Eyebrow>ROUND FOUND</Eyebrow>
+        <Heading>{joinedRound.round_code}</Heading>
+        <Body muted>You’re in. Follow the round live as the scores come in.</Body>
+        <div className="n-pill-wrap">
+          {joinedRound.players.map(player => <Pill key={player.id}>{player.name}</Pill>)}
+        </div>
+        <ErrorText>{error}</ErrorText>
+        <Button title="View Live Round" loading={loading} loadingTitle="Loading…" onClick={() => openLiveViewer()} />
+      </Screen>
     )
   }
 
   if (screen === 'live-viewer' && joinedRound) {
-  const hasWolf = joinedRound.games.some(
-    game => game.game_type === 'wolf'
-  )
-
-  const hasSkins = joinedRound.games.some(
-    game => game.game_type === 'skins'
-  )
-
-  const hasPoker = joinedRound.games.some(
-    game => game.game_type === 'poker'
-  )
-
-  const hasMatchplay = joinedRound.games.some(
-    game => game.game_type === 'matchplay'
-  )
-
-  const viewerMatchplaySummary = hasMatchplay
-    ? summariseMatchplay(joinedRound, viewerMatchplayResults)
-    : null
-
-  const totals = hasWolf
-    ? calculateWolfPoints(joinedRound, viewerWolfResults)
-    : {}
-
-  const viewerSkinsTotals = hasSkins
-    ? calculateSkinsTotals(joinedRound, viewerSkinsResults)
-    : {}
-
-  const viewerSkinsSettings = hasSkins
-    ? getSkinsSettings(joinedRound)
-    : {}
-
-  const viewerPokerSettings = hasPoker
-    ? getPokerSettings(joinedRound)
-    : {}
-
-  const isComplete =
-    joinedRound.status === 'completed'
-
-  // Mirrors the host's reveal-at-the-end handling: card/fine counts stay
-  // visible throughout, only the hands and the dollar outcome wait for
-  // the reveal, kept in sync purely via poker_reveal_step on the shared
-  // rounds row.
-  const viewerPokerRevealMode = hasPoker
-    ? getPokerRevealMode(joinedRound)
-    : 'live'
-
-  const viewerPokerRevealTotalSteps = hasPoker
-    ? getPokerRevealTotalSteps(joinedRound.players.length)
-    : 0
-
-  const viewerPokerRevealStep = Math.min(
-    Number(joinedRound.poker_reveal_step) || 0,
-    viewerPokerRevealTotalSteps
-  )
-
-  const viewerPokerRevealComplete =
-    viewerPokerRevealMode !== 'end' ||
-    viewerPokerRevealStep >= viewerPokerRevealTotalSteps
-
-  // Two taps per player on stage: an even step means they're on deck,
-  // face down; an odd step means their cards have just been flipped.
-  const viewerPokerSpotlightIndex = hasPoker
-    ? Math.min(
-        Math.floor(viewerPokerRevealStep / 2),
-        Math.max(joinedRound.players.length - 1, 0)
-      )
-    : 0
-
-  const viewerPokerSpotlightFlipped = viewerPokerRevealStep % 2 === 1
-
-  const viewerPokerTotals = hasPoker
-    ? calculatePokerTotals(joinedRound, viewerPokerResults)
-    : {}
-
-  const viewerPokerHands = hasPoker
-    ? calculatePokerHands(joinedRound, viewerPokerResults)
-    : {}
-
-  const viewerPokerResultsForSettlement = viewerPokerRevealComplete
-    ? viewerPokerResults
-    : []
-
-  const viewerPokerOutcome = hasPoker
-    ? getPokerOutcome(
-        joinedRound,
-        viewerPokerResultsForSettlement
-      )
-    : null
-
-  const viewerPokerSettlement =
-    hasPoker && isComplete
-      ? calculatePokerSettlement(
-          joinedRound,
-          viewerPokerResultsForSettlement
-        )
-      : null
-
-  // Who has Wolf this hole and who picks it up next hole, worked out
-  // from the same rotation the host uses.
+  const hasWolf = joinedRound.games.some(game => game.game_type === 'wolf')
+  const isComplete = joinedRound.status === 'completed'
   const viewerHoleSequence = buildHoleSequence(joinedRound.starting_hole)
-
   let viewerHoleIndex = viewerHoleSequence.findIndex(
     hole => Number(hole) === Number(joinedRound.current_hole)
   )
-
   if (viewerHoleIndex < 0) viewerHoleIndex = 0
 
+  // Who has Wolf this hole and who picks it up next, from the host's rotation.
   const currentWolf =
     hasWolf && !isComplete
       ? getScheduledWolf(joinedRound, viewerHoleIndex, viewerWolfResults)
       : null
-
   const nextWolf =
     hasWolf && !isComplete && viewerHoleIndex + 1 < 18
       ? getScheduledWolf(joinedRound, viewerHoleIndex + 1, viewerWolfResults)
       : null
 
-  const viewerCombinedPositions =
-    calculateCombinedPositions(
-      joinedRound,
-      viewerWolfResults,
-      viewerSkinsResults,
-      viewerPokerResultsForSettlement
+  const viewerBoard = renderRoundBoard({
+    round: joinedRound,
+    wolfRows: viewerWolfResults,
+    skinsRows: viewerSkinsResults,
+    pokerRows: viewerPokerResults,
+    matchplayRows: viewerMatchplayResults,
+    finished: isComplete,
+    // Read-only mirror of the host's showdown: the host paces it.
+    showdownFooter: ({ isLastPlayer, flipped }) => (
+      <Body muted>
+        {isLastPlayer && flipped ? 'Waiting for the host to announce the winner…' : 'Waiting for the host…'}
+      </Body>
     )
-
-  const viewerSettlementPayments =
-    isComplete
-      ? buildSettlementPayments(
-          joinedRound,
-          viewerCombinedPositions
-        )
-      : []
+  })
 
   return (
-    <main className="app-shell">
-      <section className="create-shell">
+    <Screen onBack={leaveViewerRound} backLabel="Home">
+      <div className="n-live-topbar">
+        <div>
+          <Eyebrow>LIVE · {joinedRound.round_code}</Eyebrow>
+          <Heading aria-live="polite">{isComplete ? 'Finished' : `Hole ${joinedRound.current_hole}`}</Heading>
+        </div>
+        <span className="n-live-badge" aria-label="Live, updates automatically">
+          <span className="n-live-dot" />
+          LIVE
+        </span>
+      </div>
 
-        <img
-          src="/brand/the-pot-logo.png"
-          alt="THE POT"
-          className="brand-logo small-logo"
-        />
+      <div className="n-pill-wrap">
+        {joinedRound.games.map(game => (
+          <Pill key={game.id}>
+            {GAME_LABELS[game.game_type] || game.game_type}
+          </Pill>
+        ))}
+      </div>
 
-        <div className="round-topbar">
-          <div>
-            <p className="eyebrow">
-              LIVE · {joinedRound.round_code}
-            </p>
-
-            <h1 className="hole-title">
-              {isComplete
-                ? 'Finished'
-                : `Hole ${joinedRound.current_hole}`}
-            </h1>
+      {hasWolf && !isComplete && (
+        <div className="n-wolf-banner">
+          <div className="n-wolf-slot is-current">
+            <span className="n-wolf-slot-label">🐺 Wolf</span>
+            <span className="n-wolf-slot-name">{currentWolf ? currentWolf.name : '—'}</span>
           </div>
-
-          <div className="viewer-live-actions">
-            <div className="live-refresh-row">
-              <div className="live-badge">
-                <span className="live-dot"></span>
-                LIVE
-              </div>
-
-              <button
-                type="button"
-                className="refresh-link"
-                onClick={refreshLiveViewer}
-                disabled={loading}
-              >
-                <svg
-                  className="refresh-link-icon"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6v5h-5" />
-                  <path d="M19.2 15a8 8 0 1 1-1.7-8.7L20 8.5" />
-                </svg>
-                <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="secondary-button viewer-refresh-button"
-              onClick={leaveViewerRound}
-              disabled={loading}
-            >
-              Leave Round
-            </button>
+          <div className="n-wolf-slot">
+            <span className="n-wolf-slot-label">Next up</span>
+            <span className="n-wolf-slot-name">{nextWolf ? nextWolf.name : 'Final hole'}</span>
           </div>
         </div>
+      )}
 
-        {/* Always pinned at the top of the screen, independent of where the
-            Wolf Standings section falls in the order below. */}
-        {hasWolf && !isComplete && (
-          <div className="wolf-turn-banner">
-            <div className="wolf-turn-slot current">
-              <span className="wolf-turn-label">🐺 Wolf</span>
-              <span className="wolf-turn-name">{currentWolf ? currentWolf.name : '—'}</span>
-            </div>
-            <div className="wolf-turn-slot">
-              <span className="wolf-turn-label">Next Up</span>
-              <span className="wolf-turn-name">{nextWolf ? nextWolf.name : 'Final hole'}</span>
-            </div>
-          </div>
-        )}
+      {viewerBoard.wolfStandings}
+      {viewerBoard.skinsStandings}
+      {viewerBoard.skinsHoleByHole}
+      {viewerBoard.matchplayBlock}
+      {viewerBoard.pokerBlock}
+      {viewerBoard.livePot}
+      {viewerBoard.settleUp}
 
-        {hasWolf && (
-          <>
-            <div className="viewer-section-title">
-              <span>Wolf Standings</span>
-              <span>
-                {viewerWolfResults.length} holes scored
-              </span>
-            </div>
+      {isComplete && (
+        <Card className="n-card--center n-finish-card">
+          <Eyebrow>ROUND COMPLETE</Eyebrow>
+          <Heading as="h2" size="md">That’s a wrap.</Heading>
+          <Body muted>Settle up between yourselves. THE POT only keeps score and never moves money.</Body>
+        </Card>
+      )}
 
-            <div className="scoreboard-card">
-              {joinedRound.players.map(player => (
-                <div
-                  key={player.id}
-                  className="score-row"
-                >
-                  <span>{player.name}</span>
-
-                  <strong>
-                    {totals[player.id] > 0 ? '+' : ''}
-                    {totals[player.id] || 0}
-                  </strong>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {hasSkins && (
-          <>
-            <div className="viewer-section-title">
-              <span>Skins Standings</span>
-              <span>
-                ${Number(viewerSkinsSettings.dollarsPerSkin || 0)} / skin
-              </span>
-            </div>
-
-            <div className="scoreboard-card">
-              {viewerSkinsSettings.mode === 'team'
-                ? getSkinsTeams(joinedRound).map(team => {
-                    const teamSkins = team.players.length
-                      ? viewerSkinsTotals[team.players[0].id] || 0
-                      : 0
-
-                    return (
-                      <div
-                        key={team.id}
-                        className="score-row"
-                      >
-                        <span>{team.label}</span>
-                        <strong>
-                          {teamSkins} {teamSkins === 1 ? 'skin' : 'skins'}
-                        </strong>
-                      </div>
-                    )
-                  })
-                : joinedRound.players.map(player => (
-                    <div
-                      key={player.id}
-                      className="score-row"
-                    >
-                      <span>{player.name}</span>
-                      <strong>{viewerSkinsTotals[player.id] || 0}</strong>
-                    </div>
-                  ))}
-            </div>
-
-            {viewerSkinsSettings.mode === 'team' && viewerSkinsResults.length > 0 && (
-              <>
-                <div className="viewer-section-title">
-                  <span>Skins Results</span>
-                  <span>Hole by hole</span>
-                </div>
-
-                <div className="scoreboard-card">
-                  {viewerSkinsResults.map(result => {
-                    const winningTeam = getSkinsTeams(joinedRound).find(
-                      team => team.id === result.winner_team
-                    )
-                    const skinsWon = Number(result.skins_won || 0)
-
-                    return (
-                      <div
-                        key={result.id}
-                        className="score-row"
-                      >
-                        <span>Hole {result.hole}</span>
-                        <strong>
-                          {winningTeam
-                            ? `${winningTeam.label} · ${skinsWon} ${skinsWon === 1 ? 'skin' : 'skins'}`
-                            : 'Tie'}
-                        </strong>
-                      </div>
-                    )
-                  })}
-                </div>
-              </>
-            )}
-          </>
-        )}
-
-        {hasMatchplay && viewerMatchplaySummary && (
-          <>
-            <div className="viewer-section-title">
-              <span>Team Matchplay</span>
-              <span>Lunch</span>
-            </div>
-
-            <div className="scoreboard-card">
-              <div className="score-row">
-                <span>{viewerMatchplaySummary.teamLabel}</span>
-                <strong>{viewerMatchplaySummary.statusText}</strong>
-              </div>
-            </div>
-          </>
-        )}
-
-        {hasPoker && (
-          <>
-            <div className="viewer-section-title">
-              <span>3-Putt Poker</span>
-              <span>
-                {viewerPokerRevealMode === 'end' && !viewerPokerRevealComplete
-                  ? isComplete
-                    ? 'Showdown in progress'
-                    : 'Hands face down until hole 18'
-                  : `$${Number(viewerPokerSettings.buyIn || 0)} buy-in · $${Number(viewerPokerSettings.fineValue || 0)} / fine`}
-              </span>
-            </div>
-
-            <div className="scoreboard-card">
-              {joinedRound.players.map((player, index) => {
-                const pokerTotal = viewerPokerTotals[player.id] || {
-                  cards: 0,
-                  fines: 0
-                }
-
-                const cards =
-                  viewerPokerHands[player.id] || []
-
-                const bestHand =
-                  getBestDisplayPokerHand(cards)
-
-                // Cards and fines counts are always shown — only the hand
-                // itself waits for this player's turn on the showdown stage.
-                const revealed =
-                  viewerPokerRevealMode !== 'end' || viewerPokerRevealStep >= index * 2 + 1
-
-                return (
-                  <div
-                    key={player.id}
-                    className="score-row"
-                  >
-                    <span>
-                      {player.name}
-                      <small className="viewer-note">
-                        {revealed
-                          ? (cards.length
-                              ? ` · ${cards.map(formatPokerCard).join(' ')}`
-                              : ' · No cards yet')
-                          : (pokerTotal.cards > 0
-                              ? ' · 🂠 face down'
-                              : ' · No cards yet')}
-                      </small>
-                    </span>
-
-                    <strong>
-                      {revealed && bestHand
-                        ? bestHand.name
-                        : `${pokerTotal.cards} cards`}
-                      {' · '}
-                      {pokerTotal.fines} fines
-                    </strong>
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* SHOWDOWN STAGE — read-only mirror of the host's. No button:
-                the host paces it, this screen just watches poker_reveal_step
-                change over the same realtime subscription that already
-                carries current_hole, and plays the same flip in the same
-                moment. */}
-            {isComplete && !viewerPokerRevealComplete && (() => {
-              const spotlightPlayer = joinedRound.players[viewerPokerSpotlightIndex]
-              const spotlightCards = viewerPokerHands[spotlightPlayer.id] || []
-              const spotlightHand = getBestDisplayPokerHand(spotlightCards)
-              const isLastPlayer =
-                viewerPokerSpotlightIndex >= joinedRound.players.length - 1
-
-              return (
-                <PokerShowdownStage
-                  key={spotlightPlayer.id}
-                  player={spotlightPlayer}
-                  cards={spotlightCards}
-                  hand={spotlightHand}
-                  flipped={viewerPokerSpotlightFlipped}
-                  footer={
-                    <p className="viewer-note poker-showdown-waiting">
-                      {isLastPlayer && viewerPokerSpotlightFlipped
-                        ? 'Waiting for the host to announce the winner...'
-                        : 'Waiting for the host...'}
-                    </p>
-                  }
-                />
-              )
-            })()}
-
-            {isComplete &&
-              viewerPokerRevealComplete &&
-              viewerPokerSettlement?.outcome?.status === 'winner' && (
-                <div className="success-card poker-winner-card">
-                  <p className="eyebrow poker-winner-eyebrow">🏆 Poker Winner</p>
-
-                  <h2 className="poker-winner-name">
-                    {viewerPokerSettlement.outcome.winner.player.name}
-                  </h2>
-
-                  <p className="poker-winner-hand">
-                    {viewerPokerSettlement.outcome.winner.hand.name}
-                  </p>
-
-                  <p className="success-copy">
-                    Winning hand:{' '}
-                    {viewerPokerSettlement.outcome.winner.hand.cards
-                      .map(formatPokerCard)
-                      .join(' ')}
-                  </p>
-
-                  <div className="poker-winner-divider" />
-
-                  <p className="poker-winner-subhead">Payment Summary</p>
-
-                  <div className="player-list">
-                    {viewerPokerSettlement.payments.map(payment => (
-                      <div
-                        key={payment.player.id}
-                        className="player-pill poker-winner-pill"
-                      >
-                        {payment.player.name} owes <strong>${payment.total.toFixed(2)}</strong>
-                      </div>
-                    ))}
-                  </div>
-
-                  <p className="poker-winner-total">
-                    Total received: ${viewerPokerSettlement.winnerReceives.toFixed(2)}
-                  </p>
-                </div>
-              )}
-
-            {isComplete &&
-              viewerPokerRevealComplete &&
-              viewerPokerOutcome?.status === 'tie' && (
-                <div className="error-message">
-                  Poker is tied between{' '}
-                  {viewerPokerOutcome.winners
-                    .map(item => item.player.name)
-                    .join(' and ')}.
-                  Settle the pot manually.
-                </div>
-              )}
-
-            {isComplete &&
-              viewerPokerRevealComplete &&
-              viewerPokerOutcome?.status === 'no-winner' && (
-                <div className="error-message">
-                  No cards dealt this round, so there’s no Poker winner.
-                </div>
-              )}
-          </>
-        )}
-
-        <div className="viewer-section-title">
-          <span>{isComplete ? 'Final Pot' : 'Live Pot'}</span>
-          <span>
-            {isComplete ? 'Final balance' : 'Current position'}
-          </span>
-        </div>
-
-        <div className="scoreboard-card">
-          {joinedRound.players.map(player => {
-            const position =
-              viewerCombinedPositions[player.id] || {
-                wolf: 0,
-                skins: 0,
-                poker: 0,
-                total: 0
-              }
-
-            return (
-              <div
-                key={player.id}
-                className="score-row"
-              >
-                <span>
-                  {player.name}
-                  <small className="viewer-note">
-                    {hasWolf
-                      ? ` · Wolf ${formatMoney(position.wolf)}`
-                      : ''}
-                    {hasSkins
-                      ? ` · Skins ${formatMoney(position.skins)}`
-                      : ''}
-                    {hasPoker
-                      ? ` · Poker ${formatMoney(position.poker)}`
-                      : ''}
-                  </small>
-                </span>
-
-                <strong>
-                  {formatMoney(position.total)}
-                </strong>
-              </div>
-            )
-          })}
-        </div>
-
-        {isComplete && (
-          <>
-            <div className="success-card">
-              <p className="eyebrow">
-                ROUND COMPLETE
-              </p>
-
-              <h2>The pot is settled.</h2>
-            </div>
-
-            {viewerSettlementPayments.length > 0 &&
-              (hasPoker ? viewerPokerRevealComplete : true) && (
-              <>
-                <div className="viewer-section-title">
-                  <span>Settle Up</span>
-                  <span>
-                    {viewerSettlementPayments.length}{' '}
-                    {viewerSettlementPayments.length === 1
-                      ? 'payment'
-                      : 'payments'}
-                  </span>
-                </div>
-
-                <div className="scoreboard-card">
-                  {viewerSettlementPayments.map(
-                    (payment, index) => (
-                      <div
-                        key={`${payment.from.id}-${payment.to.id}-${index}`}
-                        className="score-row"
-                      >
-                        <span>
-                          {payment.from.name} pays{' '}
-                          {payment.to.name}
-                        </span>
-
-                        <strong>
-                          ${payment.amount.toFixed(2)}
-                        </strong>
-                      </div>
-                    )
-                  )}
-                </div>
-              </>
-            )}
-          </>
-        )}
-
-        <p className="viewer-note">
-          Live view · Scores update automatically
-        </p>
-
-      </section>
-    </main>
+      <ErrorText>{error}</ErrorText>
+      <Button title="Share Round" variant="secondary" onClick={() => shareRound(joinedRound.round_code)} />
+      {shareStatus && <Body muted small className="n-center">{shareStatus}</Body>}
+      <Button title={loading ? 'Refreshing…' : 'Refresh'} variant="ghost" onClick={refreshLiveViewer} disabled={loading} />
+      <Button title="Leave Round" variant="ghost" onClick={leaveViewerRound} />
+      <Body muted small className="n-center">Live view · Scores update automatically</Body>
+    </Screen>
   )
 }
-
-  if (screen === 'created' && createdRound) {
-    return (
-      <main className="app-shell">
-        <section className="create-shell">
-          <img
-            src="/brand/the-pot-logo.png"
-            alt="THE POT"
-            className="brand-logo small-logo"
-          />
-
-          <div className="success-card">
-            <p className="eyebrow">ROUND CREATED</p>
-
-            <h1 className="round-code">
-              {createdRound.round_code}
-            </h1>
-
-            <p className="success-copy">
-              Send the code to the group, then get the first hole underway.
-            </p>
-
-            <div className="player-list">
-              {createdRound.players.map(player => (
-                <div key={player.id} className="player-pill">
-                  {player.name}
-                </div>
-              ))}
-            </div>
-
-            <div className="round-share-actions">
-              <button
-                className="secondary-button"
-                onClick={() => shareRound(createdRound.round_code)}
-                type="button"
-              >
-                Share Round
-              </button>
-
-              <button
-                className="primary-button"
-                onClick={() => startRound(createdRound)}
-                type="button"
-              >
-                Start Round
-              </button>
-            </div>
-
-            {shareStatus && (
-              <p className="share-status">{shareStatus}</p>
-            )}
-          </div>
-        </section>
-      </main>
-    )
-  }
 
   if (screen === 'round' && activeRound) {
   const finished = activeRound.holeIndex >= 18
@@ -8328,12 +7961,6 @@ function formatMoney(value) {
     ? Boolean(getSkinsSettings(activeRound).carryovers)
     : false
 
-  const totals = hasWolf
-    ? calculateWolfPoints(activeRound, wolfResults)
-    : {}
-
-  // Who has Wolf this hole (the scorer's selection, defaulting to the
-  // scheduled rotation) and who picks it up next hole.
   const currentWolf =
     hasWolf && !finished
       ? activeRound.players.find(player => player.id === wolfPlayerId) ||
@@ -8349,1146 +7976,500 @@ function formatMoney(value) {
     ? getCurrentSkinsValue(activeRound, skinsResults)
     : 0
 
-  const skinsTotals = hasSkins
-    ? calculateSkinsTotals(activeRound, skinsResults)
-    : {}
-
-  const pokerSettings = hasPoker
-    ? getPokerSettings(activeRound)
-    : {}
-
-  // "At the end": every card is still dealt hole by hole underneath, and
-  // card/fine counts stay visible throughout — only the actual hands and
-  // the dollar outcome stay hidden. Once the round finishes, the host
-  // reveals players one at a time, in the order they were entered, and
-  // the last reveal is the big finish. poker_reveal_step is shared with
-  // the viewer over the same realtime round subscription that already
-  // carries current_hole.
-  const pokerRevealMode = hasPoker
-    ? getPokerRevealMode(activeRound)
-    : 'live'
-
-  const pokerRevealTotalSteps = hasPoker
-    ? getPokerRevealTotalSteps(activeRound.players.length)
-    : 0
-
-  const pokerRevealStep = Math.min(
-    Number(activeRound.poker_reveal_step) || 0,
-    pokerRevealTotalSteps
-  )
-
-  const pokerRevealComplete =
-    pokerRevealMode !== 'end' ||
-    pokerRevealStep >= pokerRevealTotalSteps
-
-  // Two taps per player on stage: an even step means they're on deck,
-  // face down; an odd step means their cards have just been flipped.
-  const pokerSpotlightIndex = hasPoker
-    ? Math.min(
-        Math.floor(pokerRevealStep / 2),
-        Math.max(activeRound.players.length - 1, 0)
-      )
-    : 0
-
-  const pokerSpotlightFlipped = pokerRevealStep % 2 === 1
-
-  // Card and fine counts are safe to show any time — they don't say
-  // anything about who's winning. Only the dollar totals need to stay
-  // hidden until the reveal finishes, or the Live Pot total and
-  // Settle Up amounts would tip off the outcome early.
-  const pokerTotals = hasPoker
-    ? calculatePokerTotals(activeRound, pokerResults)
-    : {}
-
-  const pokerHands = hasPoker
-    ? calculatePokerHands(activeRound, pokerResults)
-    : {}
-
-  const pokerResultsForSettlement = pokerRevealComplete
-    ? pokerResults
-    : []
-
-  const pokerOutcome = hasPoker
-    ? getPokerOutcome(
-        activeRound,
-        pokerResultsForSettlement
-      )
-    : null
-
-  const pokerSettlement =
-    hasPoker && finished
-      ? calculatePokerSettlement(
-          activeRound,
-          pokerResultsForSettlement
-        )
-      : null
-
-  const combinedPositions =
-    calculateCombinedPositions(
-      activeRound,
-      wolfResults,
-      skinsResults,
-      pokerResultsForSettlement
+  const playedCount = finished ? 18 : activeRound.holeIndex
+  const editing = editHoleIndex != null && editHoleIndex < playedCount
+  const viewIndex = editing ? editHoleIndex : activeRound.holeIndex
+  const viewHole = viewIndex < 18 ? activeRound.holeSequence[viewIndex] : null
+  const onHole = viewHole != null
+  const saveTitle = editing
+    ? `Save Hole ${viewHole}`
+    : isLastHole
+      ? 'Lock & Settle'
+      : `Lock Hole ${currentHole}`
+  const showCodeBanner = codeBannerOpen && playedCount === 0 && !editing
+  const scoreName = (value, par) => {
+    const diff = value - par
+    if (diff <= -3) return 'Albatross'
+    if (diff === -2) return 'Eagle'
+    if (diff === -1) return 'Birdie'
+    if (diff === 0) return 'Par'
+    if (diff === 1) return 'Bogey'
+    if (diff === 2) return 'Double bogey'
+    return `${diff} over`
+  }
+  const board = renderRoundBoard({
+    round: activeRound,
+    wolfRows: wolfResults,
+    skinsRows: skinsResults,
+    pokerRows: pokerResults,
+    matchplayRows: matchplayResults,
+    finished,
+    showdownFooter: ({ player, isLastPlayer, flipped, nextPlayer }) => (
+      <Button
+        title={!flipped ? `Flip ${player.name}'s Cards` : isLastPlayer ? 'Announce the Winner 🏆' : `Next: ${nextPlayer?.name}`}
+        loading={loading}
+        loadingTitle="Revealing…"
+        onClick={revealNextPokerHand}
+        className="n-button--auto"
+      />
     )
+  })
+  const { livePot, wolfStandings, skinsStandings, skinsHoleByHole, matchplayBlock, pokerBlock, settleUp } = board
 
-  const settlementPayments =
-    finished
-      ? buildSettlementPayments(
-          activeRound,
-          combinedPositions
-        )
-      : []
+  const others = activeRound.players.filter(player => player.id !== wolfPlayerId)
 
   return (
-    <main className="app-shell">
-      <section className="create-shell">
-
-        <img
-          src="/brand/the-pot-logo.png"
-          alt="THE POT"
-          className="brand-logo small-logo"
-        />
-
-        <div className="round-topbar">
-          <div>
-            <p className="eyebrow">
-              ROUND {activeRound.round_code}
-            </p>
-
-            {!finished && (
-              <h1 className="hole-title">
-                Hole {currentHole}
-              </h1>
-            )}
+    <Screen
+      onBack={() => setScreen('home')}
+      backLabel="Home"
+      toast={toast}
+      footer={
+        onHole ? (
+          <div className="n-footer-stack">
+            {error && <ErrorText>{error}</ErrorText>}
+            <div className="n-footer-row">
+              <Button title="Standings" variant="secondary" onClick={() => setStandingsOpen(true)} />
+              <Button
+                title={saveTitle}
+                loading={loading}
+                loadingTitle={editing ? 'Saving…' : isLastHole ? 'Settling…' : 'Locking In…'}
+                onClick={editing ? saveEditedHole : saveHole}
+              />
+            </div>
+            {editing && <Button title="Back to Current Hole" variant="ghost" onClick={() => goToHole(playedCount)} className="n-button--compact" />}
           </div>
-
-          <div className="round-topbar-actions">
-            <div className="live-refresh-row">
-              <div className="live-badge">
-                <span className="live-dot"></span>
-                LIVE
-              </div>
-
-              <button
-                type="button"
-                className="refresh-link"
-                onClick={refreshHostRound}
-                disabled={loading}
-              >
-                <svg
-                  className="refresh-link-icon"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6v5h-5" />
-                  <path d="M19.2 15a8 8 0 1 1-1.7-8.7L20 8.5" />
-                </svg>
-                <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
-              </button>
-            </div>
-
-            <div className="host-round-meta">
-              <div className="hole-progress">
-                {Math.min(activeRound.holeIndex + 1, 18)} / 18
-              </div>
-
-              <button
-                type="button"
-                className="secondary-button active-share-button"
-                onClick={() => shareRound(activeRound.round_code)}
-              >
-                Share Round
-              </button>
-            </div>
+        ) : null
+      }
+    >
+      {showCodeBanner && (
+        <Card className="n-code-banner">
+          <div className="n-code-banner-text">
+            <span className="n-code-banner-code">{activeRound.round_code}</span>
+            <span className="n-small n-muted">Share this code so the group can follow live.</span>
           </div>
-        </div>
+          <Button title="Share" variant="secondary" className="n-button--small" onClick={() => shareRound(activeRound.round_code)} />
+          <button type="button" className="n-icon-button" aria-label="Hide round code" onClick={() => setCodeBannerOpen(false)}>
+            ✕
+          </button>
+        </Card>
+      )}
+      {shareStatus && <Body muted small className="n-center">{shareStatus}</Body>}
 
-        {/* Always pinned at the top of the screen, independent of where the
-            Wolf Standings section falls in the order below. */}
-        {hasWolf && !finished && (
-          <div className="wolf-turn-banner">
-            <div className="wolf-turn-slot current">
-              <span className="wolf-turn-label">🐺 Wolf</span>
-              <span className="wolf-turn-name">{currentWolf ? currentWolf.name : '—'}</span>
-            </div>
-            <div className="wolf-turn-slot">
-              <span className="wolf-turn-label">Next Up</span>
-              <span className="wolf-turn-name">{nextWolf ? nextWolf.name : 'Final hole'}</span>
-            </div>
-          </div>
-        )}
-
-        {shareStatus && (
-          <p className="share-status active-share-status">{shareStatus}</p>
-        )}
-
+      <div className="n-hole-nav">
         <button
           type="button"
-          className="secondary-button spaced-action-button"
-          onClick={leaveRound}
-          disabled={loading}
+          className="n-hole-arrow"
+          aria-label="Previous hole"
+          disabled={viewIndex <= 0}
+          onClick={() => goToHole(viewIndex - 1)}
         >
-          Leave Round
+          ‹
         </button>
-
-        {!finished && (
-          <div className="form-card round-hole-card">
-
-  {/* HOLE SCORES — side games are derived from these */}
-  <div className="form-section">
-    <div className="event-par-row">
-      <div>
-        <span className="field-label">Par</span>
-      </div>
-      <div className="event-par-selector">
-        {[3, 4, 5].map(par => (
-          <button
-            key={par}
-            type="button"
-            className={holeParValue === par ? 'event-par-button active' : 'event-par-button'}
-            onClick={() => setHolePar(par)}
-          >
-            {par}
-          </button>
-        ))}
-      </div>
-    </div>
-
-    <div className="event-score-list">
-      {activeRound.players.map(player => {
-        const rawScore = holeScores[player.id]
-        const numericScore = parseHoleScore(rawScore)
-        const relative = numericScore == null ? null : numericScore - holeParValue
-
-        return (
-          <div className="event-player-score-row" key={player.id}>
-            <div className="event-player-score-name">
-              <strong>{player.name}</strong>
-              <span>
-                {relative == null
-                  ? 'Nett score'
-                  : relative === 0
-                    ? 'Par'
-                    : relative < 0
-                      ? `${Math.abs(relative)} under`
-                      : `${relative} over`}
-              </span>
-            </div>
-
-            <div className="event-score-stepper">
-              <button
-                type="button"
-                aria-label={`Decrease ${player.name} score`}
-                onClick={() => changeHoleScore(player.id, -1)}
-              >
-                −
-              </button>
-              <input
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={rawScore ?? ''}
-                onChange={event => setHoleScoreValue(player.id, event.target.value)}
-                placeholder={String(holeParValue)}
-                aria-label={`${player.name} score`}
-              />
-              <button
-                type="button"
-                aria-label={`Increase ${player.name} score`}
-                onClick={() => changeHoleScore(player.id, 1)}
-              >
-                +
-              </button>
-            </div>
-          </div>
-        )
-      })}
-    </div>
-
-    <p className="viewer-note">
-      Enter each golfer&rsquo;s nett score. Wolf, Skins and 3-Putt Poker results are
-      worked out from these automatically &mdash; leave a field on par if it
-      wasn&rsquo;t played out.
-    </p>
-  </div>
-
-  {/* WOLF */}
-  {hasWolf && (
-    <>
-      <div className="form-section">
-        <h2>Wolf</h2>
-
-        <select
-          value={wolfPlayerId}
-          onChange={e => {
-            setWolfPlayerId(e.target.value)
-            setPartnerPlayerId('')
-          }}
+        <div className="n-hole-nav-title">
+          <Eyebrow>SCORING · {activeRound.round_code}</Eyebrow>
+          <Heading aria-live="polite">{onHole ? `Hole ${viewHole}` : 'Finished'}</Heading>
+          <Body muted small>
+            {!onHole ? '18 holes scored' : editing ? 'Editing a saved hole' : `${viewIndex + 1} of 18`}
+          </Body>
+        </div>
+        <button
+          type="button"
+          className="n-hole-arrow"
+          aria-label="Next hole"
+          disabled={viewIndex >= playedCount}
+          onClick={() => goToHole(viewIndex + 1)}
         >
-          {activeRound.players.map(player => (
-            <option
-              key={player.id}
-              value={player.id}
-            >
-              {player.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="form-section">
-        <h2>Partner</h2>
-
-        <div className="partner-grid">
-          <button
-            type="button"
-            className={
-              partnerPlayerId === ''
-                ? 'choice-button active'
-                : 'choice-button'
-            }
-            onClick={() => setPartnerPlayerId('')}
-          >
-            Lone Wolf
-          </button>
-
-          {activeRound.players
-            .filter(player => player.id !== wolfPlayerId)
-            .map(player => (
-              <button
-                key={player.id}
-                type="button"
-                className={
-                  partnerPlayerId === player.id
-                    ? 'choice-button active'
-                    : 'choice-button'
-                }
-                onClick={() =>
-                  setPartnerPlayerId(player.id)
-                }
-              >
-                {player.name}
-              </button>
-            ))}
-        </div>
-      </div>
-
-      <p className="viewer-note">
-        Wolf win / tie / loss and any birdie or eagle bonus are worked out from
-        the nett scores when you lock the hole.
-      </p>
-    </>
-  )}
-
-  {/* SKINS */}
-  {hasSkins && (
-    <div className="game-scoring-block">
-      <p className="eyebrow">SKINS</p>
-
-      <p className="skin-worth-line">
-        This hole is worth{' '}
-        <span className="skin-worth-value">
-          {currentSkinValue} {currentSkinValue === 1 ? 'skin' : 'skins'}
-        </span>
-      </p>
-
-      <p className="viewer-note">
-        Lowest nett score wins the hole automatically.{' '}
-        {skinsCarryoversOn
-          ? currentSkinValue > 1
-            ? 'Carryovers are on — earlier tied holes have rolled into this one.'
-            : 'Carryovers are on — a tied hole rolls its skin into the next.'
-          : 'One skin per hole, no carryovers.'}
-      </p>
-    </div>
-  )}
-
-  {/* TEAM MATCHPLAY */}
-  {hasMatchplay && matchplaySummary && (
-    <div className="game-scoring-block">
-      <p className="eyebrow">TEAM MATCHPLAY · LUNCH</p>
-
-      <p className="matchplay-line">
-        {matchplaySummary.teamLabel && (
-          <span className="matchplay-team">{matchplaySummary.teamLabel}</span>
-        )}
-        <span className="matchplay-score">{matchplaySummary.statusText}</span>
-      </p>
-    </div>
-  )}
-
-  {/* 3-PUTT POKER */}
-  {hasPoker && (
-    <div className="game-scoring-block">
-      <div className="game-scoring-heading">
-        <div>
-          <p className="eyebrow">3-PUTT POKER</p>
-          <h2>Cards & fines</h2>
-        </div>
-      </div>
-
-      {activeRound.players.map(player => {
-        // Nett birdie/eagle/albatross pickups and a wipe (nett double bogey
-        // or worse) come from this player's score vs par; the putt and
-        // chip-in toggles stay manual.
-        const selection = {
-          ...(pokerSelections[player.id] || makeEmptyPokerSelection()),
-          ...nettPokerFlagsFromScore(holeScores[player.id], holeParValue)
-        }
-
-        const pokerHoleTotal = calculatePokerSelection(selection)
-
-        return (
-          <div key={player.id} className="form-section">
-            <h2>{player.name}</h2>
-
-            <div className="choice-grid">
-              <button
-                type="button"
-                className={selection.onePutt ? 'choice-button active' : 'choice-button'}
-                onClick={() => updatePokerSelection(player.id, 'onePutt')}
-              >
-                1-Putt
-              </button>
-
-              <button
-                type="button"
-                className={selection.chipIn ? 'choice-button active' : 'choice-button'}
-                onClick={() => updatePokerSelection(player.id, 'chipIn')}
-              >
-                Chip-In
-              </button>
-
-              <button
-                type="button"
-                className={selection.threePutt ? 'choice-button active' : 'choice-button'}
-                onClick={() => updatePokerSelection(player.id, 'threePutt')}
-              >
-                3-Putt
-              </button>
-
-              <button
-                type="button"
-                className={selection.fourPutt ? 'choice-button active' : 'choice-button'}
-                onClick={() => updatePokerSelection(player.id, 'fourPutt')}
-              >
-                4-Putt
-              </button>
-            </div>
-
-            <p className="viewer-note">
-              This hole: {pokerHoleTotal.cards} cards · {pokerHoleTotal.fines} fines
-              {selection.wipe ? ' · wipe' : ''}.
-              Nett birdie / eagle / albatross and a wipe (nett double bogey or worse)
-              are counted automatically from the score.
-            </p>
-          </div>
-        )
-      })}
-    </div>
-  )}
-
-  {/* ERRORS */}
-  {error && (
-    <div className="error-message">
-      {error}
-    </div>
-  )}
-
-  {/* SAVE WHOLE HOLE */}
-  <button
-    className="primary-button create-button"
-    onClick={saveHole}
-    disabled={loading}
-  >
-    {loading
-      ? (isLastHole ? 'Settling...' : 'Locking In...')
-      : (isLastHole ? 'Settle the Pot' : `Lock In Hole ${currentHole}`)}
-  </button>
-
-            </div>
-        )}
-
-        {hasWolf && (
-          <>
-            <div className="viewer-section-title">
-              <span>Wolf Standings</span>
-              <span>Points</span>
-            </div>
-
-            <div className="scoreboard-card">
-              {activeRound.players.map(player => (
-                <div
-                  key={player.id}
-                  className="score-row"
-                >
-                  <span>{player.name}</span>
-                  <strong>
-                    {totals[player.id] > 0 ? '+' : ''}
-                    {totals[player.id] || 0}
-                  </strong>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {hasSkins && (
-          <>
-            <div className="viewer-section-title">
-              <span>Skins Standings</span>
-              <span>Skins Won</span>
-            </div>
-
-            <div className="scoreboard-card">
-              {activeRound.players.map(player => (
-                <div
-                  key={player.id}
-                  className="score-row"
-                >
-                  <span>{player.name}</span>
-                  <strong>{skinsTotals[player.id] || 0}</strong>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {hasMatchplay && matchplaySummary && (
-          <>
-            <div className="viewer-section-title">
-              <span>Team Matchplay</span>
-              <span>Lunch</span>
-            </div>
-
-            <div className="scoreboard-card">
-              <div className="score-row">
-                <span>{matchplaySummary.teamLabel}</span>
-                <strong>{matchplaySummary.statusText}</strong>
-              </div>
-            </div>
-          </>
-        )}
-
-        {hasPoker && (
-          <>
-            <div className="viewer-section-title" id="poker-reveal-section">
-              <span>3-Putt Poker</span>
-              <span>
-                {pokerRevealMode === 'end' && !pokerRevealComplete
-                  ? finished
-                    ? 'Showdown in progress'
-                    : 'Hands face down until hole 18'
-                  : `$${Number(pokerSettings.buyIn || 0)} buy-in · $${Number(pokerSettings.fineValue || 0)} / fine`}
-              </span>
-            </div>
-
-            <div className="scoreboard-card">
-              {activeRound.players.map((player, index) => {
-                const pokerTotal = pokerTotals[player.id] || {
-                  cards: 0,
-                  fines: 0
-                }
-
-                const cards =
-                  pokerHands[player.id] || []
-
-                const bestHand =
-                  getBestDisplayPokerHand(cards)
-
-                // Cards and fines counts are always shown — only the hand
-                // itself waits for this player's turn on the showdown stage.
-                const revealed =
-                  pokerRevealMode !== 'end' || pokerRevealStep >= index * 2 + 1
-
-                return (
-                  <div
-                    key={player.id}
-                    className="score-row"
-                  >
-                    <span>
-                      {player.name}
-                      <small className="viewer-note">
-                        {revealed
-                          ? (cards.length
-                              ? ` · ${cards.map(formatPokerCard).join(' ')}`
-                              : ' · No cards yet')
-                          : (pokerTotal.cards > 0
-                              ? ' · 🂠 face down'
-                              : ' · No cards yet')}
-                      </small>
-                    </span>
-
-                    <strong>
-                      {revealed && bestHand
-                        ? bestHand.name
-                        : `${pokerTotal.cards} cards`}
-                      {' · '}
-                      {pokerTotal.fines} fines
-                    </strong>
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* SHOWDOWN STAGE — one player at a time, cards flipping face up
-                for real drama. Every viewer's screen plays the same flip at
-                the same moment the host taps, off poker_reveal_step. */}
-            {finished && !pokerRevealComplete && (() => {
-              const spotlightPlayer = activeRound.players[pokerSpotlightIndex]
-              const spotlightCards = pokerHands[spotlightPlayer.id] || []
-              const spotlightHand = getBestDisplayPokerHand(spotlightCards)
-              const isLastPlayer =
-                pokerSpotlightIndex >= activeRound.players.length - 1
-
-              // The final tap, once the last player's cards are already
-              // face up, gets a bigger, unmissable button of its own.
-              const isAnnounceStep = isLastPlayer && pokerSpotlightFlipped
-
-              const buttonLabel = !pokerSpotlightFlipped
-                ? `Flip ${spotlightPlayer.name}'s Cards`
-                : isLastPlayer
-                  ? 'Announce the Winner 🏆'
-                  : `Next: ${activeRound.players[pokerSpotlightIndex + 1]?.name} →`
-
-              return (
-                <PokerShowdownStage
-                  key={spotlightPlayer.id}
-                  player={spotlightPlayer}
-                  cards={spotlightCards}
-                  hand={spotlightHand}
-                  flipped={pokerSpotlightFlipped}
-                  footer={
-                    <button
-                      type="button"
-                      className={
-                        isAnnounceStep
-                          ? 'primary-button create-button poker-announce-button'
-                          : 'primary-button create-button'
-                      }
-                      onClick={revealNextPokerHand}
-                      disabled={loading}
-                    >
-                      {loading ? 'Revealing...' : buttonLabel}
-                    </button>
-                  }
-                />
-              )
-            })()}
-          </>
-        )}
-
-        <div className="viewer-section-title">
-          <span>{finished ? 'Final Pot' : 'Live Pot'}</span>
-          <span>
-            {finished ? 'Final balance' : 'Current position'}
-          </span>
-        </div>
-
-        <div className="scoreboard-card">
-          {activeRound.players.map(player => {
-            const position =
-              combinedPositions[player.id] || {
-                wolf: 0,
-                skins: 0,
-                poker: 0,
-                total: 0
-              }
-
-            return (
-              <div
-                key={player.id}
-                className="score-row"
-              >
-                <span>
-                  {player.name}
-                  <small className="viewer-note">
-                    {hasWolf
-                      ? ` · Wolf ${formatMoney(position.wolf)}`
-                      : ''}
-                    {hasSkins
-                      ? ` · Skins ${formatMoney(position.skins)}`
-                      : ''}
-                    {hasPoker
-                      ? ` · Poker ${formatMoney(position.poker)}`
-                      : ''}
-                  </small>
-                </span>
-
-                <strong>
-                  {formatMoney(position.total)}
-                </strong>
-              </div>
-            )
-          })}
-        </div>
-
-        {finished && (
-          <>
-            <div className="success-card">
-              <p className="eyebrow">ROUND COMPLETE</p>
-              <h2>The pot is settled.</h2>
-            </div>
-
-            {/* POKER WINNER — the big finish, once every hand is revealed
-                (in "at the end" mode, the "Reveal" button above the 3-Putt
-                Poker standings gets everyone there; in "as you go" mode
-                this is already sitting here waiting). */}
-            {hasPoker &&
-              pokerRevealComplete &&
-              pokerSettlement?.outcome?.status === 'winner' && (
-                <div className="success-card poker-winner-card">
-                  <p className="eyebrow poker-winner-eyebrow">🏆 Poker Winner</p>
-
-                  <h2 className="poker-winner-name">
-                    {pokerSettlement.outcome.winner.player.name}
-                  </h2>
-
-                  <p className="poker-winner-hand">
-                    {pokerSettlement.outcome.winner.hand.name}
-                  </p>
-
-                  <p className="success-copy">
-                    Winning hand:{' '}
-                    {pokerSettlement.outcome.winner.hand.cards
-                      .map(formatPokerCard)
-                      .join(' ')}
-                  </p>
-
-                  <div className="poker-winner-divider" />
-
-                  <p className="poker-winner-subhead">Payment Summary</p>
-
-                  <div className="player-list">
-                    {pokerSettlement.payments.map(payment => (
-                      <div
-                        key={payment.player.id}
-                        className="player-pill poker-winner-pill"
-                      >
-                        {payment.player.name} owes <strong>${payment.total.toFixed(2)}</strong>
-                      </div>
-                    ))}
-                  </div>
-
-                  <p className="poker-winner-total">
-                    Total received: ${pokerSettlement.winnerReceives.toFixed(2)}
-                  </p>
-                </div>
-              )}
-
-            {hasPoker &&
-              pokerRevealComplete &&
-              pokerOutcome?.status === 'tie' && (
-                <div className="error-message">
-                  Poker is tied between{' '}
-                  {pokerOutcome.winners
-                    .map(item => item.player.name)
-                    .join(' and ')}.
-                  Settle the pot manually.
-                </div>
-              )}
-
-            {hasPoker &&
-              pokerRevealComplete &&
-              pokerOutcome?.status === 'no-winner' && (
-                <div className="error-message">
-                  No cards dealt this round, so there’s no Poker winner.
-                </div>
-              )}
-
-            {/* FINAL SCREEN — the combined payment summary, last of all. */}
-            {settlementPayments.length > 0 && (hasPoker ? pokerRevealComplete : true) && (
-              <>
-                <div className="viewer-section-title">
-                  <span>Settle Up</span>
-                  <span>
-                    {settlementPayments.length}{' '}
-                    {settlementPayments.length === 1
-                      ? 'payment'
-                      : 'payments'}
-                  </span>
-                </div>
-
-                <div className="scoreboard-card">
-                  {settlementPayments.map(
-                    (payment, index) => (
-                      <div
-                        key={`${payment.from.id}-${payment.to.id}-${index}`}
-                        className="score-row"
-                      >
-                        <span>
-                          {payment.from.name} pays{' '}
-                          {payment.to.name}
-                        </span>
-
-                        <strong>
-                          ${payment.amount.toFixed(2)}
-                        </strong>
-                      </div>
-                    )
-                  )}
-                </div>
-              </>
-            )}
-          </>
-        )}
-
-        {(finished || activeRound.holeIndex > 0) && (
-          <button
-            type="button"
-            className="secondary-button spaced-action-button"
-            onClick={undoLastHole}
-            disabled={loading}
-          >
-            {loading ? 'Working...' : 'Undo Last Hole'}
-          </button>
-        )}
-
-        {finished && error && (
-          <div className="error-message">
-            {error}
-          </div>
-        )}
-        </section>
-      </main>
-    )
-  }
-
-  return (
-    <main className="app-shell">
-      <section className="create-shell">
-        <button className="back-button" onClick={() => setScreen('home')}>
-          ← Back
+          ›
         </button>
+      </div>
 
-        <img
-          src="/brand/the-pot-logo.png"
-          alt="THE POT"
-          className="brand-logo small-logo"
-        />
-
-        <div className="create-header">
-          <p className="eyebrow">NEW ROUND</p>
-          <h1>Create the pot.</h1>
-
-          <p className="intro">
-            Choose the group, pick the games and set the stakes.
-          </p>
-        </div>
-
-        <div className="form-card">
-          <div className="form-section">
-            <h2>Players</h2>
-
-            <div className="segmented">
-              {[2, 3, 4].map(count => (
-                <button
-                  key={count}
-                  className={playerCount === count ? 'segment active' : 'segment'}
-                  onClick={() => setPlayerCount(count)}
-                  type="button"
-                >
-                  {count}
-                </button>
-              ))}
-            </div>
-
-            {userProfile && savedGroups.length > 0 && (
-              <div className="quick-groups">
-                <div className="quick-golfers-label">Saved groups</div>
-                <div className="quick-groups-grid">
-                  {savedGroups.map(group => (
-                    <button
-                      key={group.id}
-                      type="button"
-                      className="saved-group-chip"
-                      onClick={() => loadSavedGroup(group)}
-                    >
-                      <strong>{group.name}</strong>
-                      <span>{(group.members || []).map(member => member.display_name).join(' · ')}</span>
-                    </button>
-                  ))}
-                </div>
+      {onHole && (
+        <>
+          {!editing && hasWolf && (
+            <div className="n-wolf-banner">
+              <div className="n-wolf-slot is-current">
+                <span className="n-wolf-slot-label">🐺 Wolf</span>
+                <span className="n-wolf-slot-name">{currentWolf ? currentWolf.name : '—'}</span>
               </div>
-            )}
-
-            {userProfile && (
-              <div className="quick-golfers">
-                <div className="quick-golfers-label">Quick select</div>
-                <div className="quick-golfers-chips">
-                  {[
-                    { id: 'self', display_name: userProfile.display_name, profile_id: userProfile.id, isSelf: true },
-                    ...savedGolfers
-                  ].map(golfer => {
-                    const golferProfileId = golfer.profile_id || golfer.linked_profile_id || null
-                    const selected = golferProfileId
-                      ? playerProfileIds.slice(0, playerCount).some(id => id === golferProfileId)
-                      : players.slice(0, playerCount).some(
-                          name => name.trim().toLowerCase() === golfer.display_name.toLowerCase()
-                        )
-
-                    return (
-                      <button
-                        key={golfer.id}
-                        type="button"
-                        className={selected ? 'golfer-chip selected' : 'golfer-chip'}
-                        onClick={() => toggleRoundGolfer(golfer)}
-                      >
-                        {golfer.display_name}{golfer.isSelf ? ' · You' : golfer.linked_profile_id ? ' · Linked' : ' · Guest'}
-                      </button>
-                    )
-                  })}
-                </div>
+              <div className="n-wolf-slot">
+                <span className="n-wolf-slot-label">Next up</span>
+                <span className="n-wolf-slot-name">{nextWolf ? nextWolf.name : 'Final hole'}</span>
               </div>
-            )}
-
-            <div className="player-inputs">
-              {players.slice(0, playerCount).map((player, index) => (
-                <input
-                  key={index}
-                  value={player}
-                  onChange={e => updatePlayer(index, e.target.value)}
-                  placeholder={`Player ${index + 1}`}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="form-section">
-            <h2>Starting Hole</h2>
-
-            <select
-              value={startingHole}
-              onChange={e => setStartingHole(e.target.value)}
-            >
-              {Array.from({ length: 18 }, (_, i) => i + 1).map(hole => (
-                <option key={hole} value={hole}>
-                  Hole {hole}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="form-section">
-            <h2>Games</h2>
-
-            <label className="game-toggle">
-              <input
-                type="checkbox"
-                checked={wolfEnabled}
-                onChange={e => setWolfEnabled(e.target.checked)}
-              />
-              <span>Wolf</span>
-            </label>
-
-            {wolfEnabled && (
-              <div className="settings-grid">
-                <label>
-                  $ / Point
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={wolfDollarPoint}
-                    onChange={e => setWolfDollarPoint(e.target.value)}
-                  />
-                </label>
-
-                <label>
-                  Birdie Multiplier
-                  <select
-                    value={birdieMultiplier}
-                    onChange={e => setBirdieMultiplier(e.target.value)}
-                  >
-                    {[1, 2, 3, 4, 5].map(value => (
-                      <option key={value} value={value}>
-                        ×{value}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  Eagle Multiplier
-                  <select
-                    value={eagleMultiplier}
-                    onChange={e => setEagleMultiplier(e.target.value)}
-                  >
-                    {[1, 2, 3, 4, 5].map(value => (
-                      <option key={value} value={value}>
-                        ×{value}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            )}
-
-            <label className="game-toggle">
-              <input
-                type="checkbox"
-                checked={skinsEnabled}
-                onChange={e => setSkinsEnabled(e.target.checked)}
-              />
-              <span>Skins</span>
-            </label>
-
-            {skinsEnabled && (
-              <div className="settings-grid">
-                <label>
-                  Mode
-                  <select
-                    value={skinsMode}
-                    onChange={e => setSkinsMode(e.target.value)}
-                  >
-                    <option value="individual">Individual</option>
-                    <option value="team">Team</option>
-                  </select>
-                </label>
-
-                {skinsMode === 'team' && (
-                  <label>
-                    Teams
-                    <select value={skinsTeamPairing} onChange={e => setSkinsTeamPairing(e.target.value)}>
-                      <option value="12v34">{(players[0] || 'Player 1')} + {(players[1] || 'Player 2')} vs {(players[2] || 'Player 3')} + {(players[3] || 'Player 4')}</option>
-                      <option value="13v24">{(players[0] || 'Player 1')} + {(players[2] || 'Player 3')} vs {(players[1] || 'Player 2')} + {(players[3] || 'Player 4')}</option>
-                      <option value="14v23">{(players[0] || 'Player 1')} + {(players[3] || 'Player 4')} vs {(players[1] || 'Player 2')} + {(players[2] || 'Player 3')}</option>
-                    </select>
-                    {playerCount !== 4 && <span className="field-note">Team Skins requires 4 players.</span>}
-                  </label>
-                )}
-
-                <label>
-                  $ / Skin
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={skinsDollar}
-                    onChange={e => setSkinsDollar(e.target.value)}
-                  />
-                </label>
-
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={skinsCarryovers}
-                    onChange={e => setSkinsCarryovers(e.target.checked)}
-                  />
-                  Carryovers
-                </label>
-              </div>
-            )}
-
-            <label className="game-toggle">
-              <input
-                type="checkbox"
-                checked={pokerEnabled}
-                onChange={e => setPokerEnabled(e.target.checked)}
-              />
-              <span>3-Putt Poker</span>
-            </label>
-
-            {pokerEnabled && (
-              <div className="settings-grid">
-                <label>
-                  Buy-In $
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={pokerBuyIn}
-                    onChange={e =>
-                      setPokerBuyIn(e.target.value)
-                    }
-                  />
-                </label>
-
-                <label>
-                  Fine Value $
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={pokerFineValue}
-                    onChange={e =>
-                      setPokerFineValue(e.target.value)
-                    }
-                  />
-                </label>
-
-                <label>
-                  Reveal
-                  <select
-                    value={pokerRevealMode}
-                    onChange={e => setPokerRevealMode(e.target.value)}
-                  >
-                    <option value="live">As you go</option>
-                    <option value="end">At the end</option>
-                  </select>
-                </label>
-
-                {pokerRevealMode === 'end' && (
-                  <span className="field-note">
-                    Card and fine counts stay visible, but hands stay face down
-                    until hole 18 — then the group reveals them together, live,
-                    in the order they were entered above.
-                  </span>
-                )}
-              </div>
-            )}
-
-            <label className="game-toggle">
-              <input
-                type="checkbox"
-                checked={matchplayEnabled}
-                onChange={e => setMatchplayEnabled(e.target.checked)}
-              />
-              <span>Team Matchplay (lunch)</span>
-            </label>
-
-            {matchplayEnabled && (
-              <div className="settings-grid">
-                {skinsEnabled && skinsMode === 'team' ? (
-                  <p className="field-note">
-                    Using your Skins teams. Best-ball score each hole decides who buys lunch.
-                  </p>
-                ) : (
-                  <label>
-                    Teams
-                    <select
-                      value={matchplayTeamPairing}
-                      onChange={e => setMatchplayTeamPairing(e.target.value)}
-                    >
-                      <option value="12v34">{(players[0] || 'Player 1')} + {(players[1] || 'Player 2')} vs {(players[2] || 'Player 3')} + {(players[3] || 'Player 4')}</option>
-                      <option value="13v24">{(players[0] || 'Player 1')} + {(players[2] || 'Player 3')} vs {(players[1] || 'Player 2')} + {(players[3] || 'Player 4')}</option>
-                      <option value="14v23">{(players[0] || 'Player 1')} + {(players[3] || 'Player 4')} vs {(players[1] || 'Player 2')} + {(players[2] || 'Player 3')}</option>
-                    </select>
-                  </label>
-                )}
-
-                {playerCount !== 4 && (
-                  <span className="field-note">Team Matchplay requires 4 players.</span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {error && (
-            <div className="error-message">
-              {error}
             </div>
           )}
 
-          <button
-            className="primary-button create-button"
-            onClick={createRound}
-            disabled={loading}
-          >
-            {loading ? 'Creating...' : 'Create Round'}
-          </button>
+          {editing && (hasPoker || hasSkins || hasWolf) && (
+            <Body muted small>
+              Saving changes re-scores every hole after this one{hasPoker ? ', and may change the poker cards dealt after it' : ''}.
+            </Body>
+          )}
+
+          <Card>
+            <Stepper label="Par" value={holeParValue} min={3} max={5} onChange={setHolePar} />
+          </Card>
+
+          <SectionTitle title="Nett scores" detail="Blank counts as par" />
+          <Card>
+            {activeRound.players.map(player => {
+              const raw = holeScores[player.id]
+              const value = raw === '' || raw == null ? holeParValue : Number(raw)
+              return (
+                <div key={player.id} className="n-score-row">
+                  <div className="n-score-row-name">
+                    <strong>{player.name}</strong>
+                    <span className={value < holeParValue ? 'is-under' : ''}>{scoreName(value, holeParValue)}</span>
+                  </div>
+                  <div className="n-stepper n-stepper--score">
+                    <button
+                      type="button"
+                      className="n-step n-step--large"
+                      aria-label={`Decrease ${player.name} score`}
+                      onClick={() => changeHoleScore(player.id, -1)}
+                      disabled={value <= 1}
+                    >
+                      −
+                    </button>
+                    <input
+                      className="n-score-input"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={raw ?? ''}
+                      onChange={event => setHoleScoreValue(player.id, event.target.value)}
+                      placeholder={String(holeParValue)}
+                      aria-label={`${player.name} score`}
+                    />
+                    <button
+                      type="button"
+                      className="n-step n-step--large"
+                      aria-label={`Increase ${player.name} score`}
+                      onClick={() => changeHoleScore(player.id, 1)}
+                      disabled={value >= 20}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </Card>
+
+          {hasWolf && (
+            <>
+              <SectionTitle title="Wolf" detail="Choose a partner or go alone" />
+              <Card>
+                <span className="n-card-label">Wolf this hole</span>
+                <div className="n-pill-grid" role="radiogroup" aria-label="Wolf this hole">
+                  {activeRound.players.map(player => (
+                    <Pill
+                      key={player.id}
+                      selected={wolfPlayerId === player.id}
+                      onClick={() => {
+                        setWolfPlayerId(player.id)
+                        setPartnerPlayerId('')
+                      }}
+                    >
+                      {player.name}
+                    </Pill>
+                  ))}
+                </div>
+                <span className="n-card-label">Partner</span>
+                <div className="n-pill-grid" role="radiogroup" aria-label="Partner">
+                  <Pill selected={partnerPlayerId === ''} onClick={() => setPartnerPlayerId('')}>
+                    Lone Wolf
+                  </Pill>
+                  {others.map(player => (
+                    <Pill key={player.id} selected={partnerPlayerId === player.id} onClick={() => setPartnerPlayerId(player.id)}>
+                      {player.name}
+                    </Pill>
+                  ))}
+                </div>
+              </Card>
+            </>
+          )}
+
+          {hasSkins && !editing && (
+            <>
+              <SectionTitle title="Skins" detail={skinsCarryoversOn ? 'Ties carry over' : 'No carryovers'} />
+              <Card>
+                <Row label="This hole is worth" value={`${currentSkinValue} ${currentSkinValue === 1 ? 'skin' : 'skins'}`} highlight />
+              </Card>
+            </>
+          )}
+
+          {hasMatchplay && matchplaySummary && !editing && (
+            <>
+              <SectionTitle title="Team Matchplay" detail="Lunch" />
+              <Card>
+                <Row label={matchplaySummary.teamLabel || 'Match'} value={matchplaySummary.statusText} highlight valueClassName="n-row-value--small" />
+              </Card>
+            </>
+          )}
+
+          {hasPoker && (
+            <>
+              <SectionTitle title="3-Putt Poker" />
+              <Body muted small>Birdies, eagles and wipes come from the score</Body>
+              <Card>
+                {activeRound.players.map(player => {
+                  const selection = pokerSelections[player.id] || makeEmptyPokerSelection()
+                  return (
+                    <div key={player.id} className="n-poker-player">
+                      <strong>{player.name}</strong>
+                      <div className="n-pill-grid">
+                        {[
+                          ['onePutt', '1-putt'],
+                          ['chipIn', 'Chip-in'],
+                          ['threePutt', '3-putt'],
+                          ['fourPutt', '4-putt']
+                        ].map(([field, label]) => (
+                          <Pill
+                            key={field}
+                            selected={Boolean(selection[field])}
+                            onClick={() => updatePokerSelection(player.id, field)}
+                            aria-label={`${player.name} ${label}`}
+                          >
+                            {label}
+                          </Pill>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
+              </Card>
+            </>
+          )}
+        </>
+      )}
+
+      {finished && (
+        <>
+          {wolfStandings}
+          {skinsStandings}
+          {skinsHoleByHole}
+          {matchplayBlock}
+          {pokerBlock}
+          {livePot}
+          {settleUp}
+
+          <Card className="n-card--center n-finish-card">
+            <Eyebrow>ROUND COMPLETE</Eyebrow>
+            <Heading as="h2" size="md">That’s a wrap.</Heading>
+            <Body muted>Settle up between yourselves. THE POT only keeps score and never moves money.</Body>
+          </Card>
+          {error && <ErrorText>{error}</ErrorText>}
+          <Body muted small className="n-center">Spotted a mistake? Use the ‹ arrow to go back and fix any hole.</Body>
+        </>
+      )}
+
+      {!editing && playedCount > 0 && (
+        <Button title={loading ? 'Working…' : 'Undo Last Hole'} variant="ghost" onClick={undoLastHole} disabled={loading} />
+      )}
+      {!editing && (
+        <Button title={finished ? 'Done' : 'Leave Round'} variant="ghost" onClick={leaveRound} />
+      )}
+      {!editing && (
+        <Button title="Share Round Code" variant="ghost" onClick={() => shareRound(activeRound.round_code)} />
+      )}
+      {!editing && (
+        <Button title={loading ? 'Refreshing…' : 'Refresh'} variant="ghost" onClick={refreshHostRound} disabled={loading} />
+      )}
+
+      <Sheet
+        open={standingsOpen}
+        title={`Standings · after ${playedCount} ${playedCount === 1 ? 'hole' : 'holes'}`}
+        onClose={() => setStandingsOpen(false)}
+      >
+        {livePot}
+        {wolfStandings}
+        {skinsStandings}
+        {matchplayBlock}
+        {pokerBlock}
+      </Sheet>
+    </Screen>
+  )
+  }
+
+  const pairingName = index => players[index]?.trim() || `Player ${index + 1}`
+  const pairingOptions = [
+    ['12v34', [0, 1], [2, 3]],
+    ['13v24', [0, 2], [1, 3]],
+    ['14v23', [0, 3], [1, 2]]
+  ].map(([value, one, two]) => ({
+    value,
+    label: `${pairingName(one[0])} & ${pairingName(one[1])}  v  ${pairingName(two[0])} & ${pairingName(two[1])}`
+  }))
+  const dollars = value => `$${(Number(value) || 0).toFixed(2)}`
+
+  return (
+    <Screen
+      onBack={() => {
+        setError('')
+        setScreen('home')
+      }}
+      footer={<Button title="Create Round" loading={loading} loadingTitle="Creating…" onClick={createRound} />}
+    >
+      <Eyebrow>NEW ROUND</Eyebrow>
+      <Heading>Create the pot.</Heading>
+
+      <SectionTitle title="Players" />
+      <Segmented
+        label="Number of players"
+        options={[2, 3, 4].map(count => ({ value: count, label: String(count), a11y: `${count} players` }))}
+        value={playerCount}
+        onChange={setPlayerCount}
+      />
+
+      {userProfile && savedGroups.length > 0 && (
+        <div className="n-stack">
+          <span className="n-field-label">LINE-UPS</span>
+          <div className="n-pill-wrap">
+            {savedGroups.map(group => (
+              <Pill key={group.id} onClick={() => loadSavedGroup(group)}>
+                {group.name}
+              </Pill>
+            ))}
+          </div>
         </div>
-      </section>
-    </main>
+      )}
+
+      {userProfile && (
+        <div className="n-stack">
+          <span className="n-field-label">QUICK SELECT</span>
+          <div className="n-pill-wrap">
+            {[
+              { id: 'self', display_name: userProfile.display_name, profile_id: userProfile.id, isSelf: true },
+              ...savedGolfers
+            ].map(golfer => {
+              const golferProfileId = golfer.profile_id || golfer.linked_profile_id || null
+              const selected = golferProfileId
+                ? playerProfileIds.slice(0, playerCount).some(id => id === golferProfileId)
+                : players.slice(0, playerCount).some(
+                    name => name.trim().toLowerCase() === golfer.display_name.toLowerCase()
+                  )
+
+              return (
+                <Pill key={golfer.id} selected={selected} onClick={() => toggleRoundGolfer(golfer)}>
+                  {golfer.display_name}
+                  {golfer.isSelf ? ' · You' : ''}
+                </Pill>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {players.slice(0, playerCount).map((player, index) => (
+        <Field
+          key={index}
+          label={`PLAYER ${index + 1}`}
+          value={player}
+          onChange={e => updatePlayer(index, e.target.value)}
+          placeholder={`Player ${index + 1}`}
+          autoCapitalize="words"
+          maxLength={50}
+        />
+      ))}
+
+      <SectionTitle title="Starting hole" />
+      <Stepper
+        label="Tee off on"
+        value={Number(startingHole) || 1}
+        min={1}
+        max={18}
+        onChange={setStartingHole}
+        format={value => `Hole ${value}`}
+      />
+
+      <SectionTitle title="Games" />
+
+      <Card className="n-game-card">
+        <Toggle label="Wolf" detail="3 or 4 players" value={wolfEnabled} onChange={setWolfEnabled} />
+        {wolfEnabled && (
+          <>
+            <Stepper label="Per point" value={wolfDollarPoint} min={0} max={100} step={0.5} onChange={setWolfDollarPoint} format={dollars} />
+            <Stepper label="Birdie multiplier" value={birdieMultiplier} min={1} max={5} onChange={setBirdieMultiplier} format={value => `×${value}`} />
+            <Stepper label="Eagle multiplier" value={eagleMultiplier} min={1} max={5} onChange={setEagleMultiplier} format={value => `×${value}`} />
+          </>
+        )}
+      </Card>
+
+      <Card className="n-game-card">
+        <Toggle label="Skins" detail="Lowest unique score wins the hole" value={skinsEnabled} onChange={setSkinsEnabled} />
+        {skinsEnabled && (
+          <>
+            <Segmented
+              label="Skins mode"
+              options={[
+                { value: 'individual', label: 'Individual' },
+                { value: 'team', label: 'Team' }
+              ]}
+              value={skinsMode}
+              onChange={setSkinsMode}
+            />
+            {skinsMode === 'team' &&
+              (playerCount === 4 ? (
+                <Segmented
+                  vertical
+                  label="Skins teams"
+                  options={pairingOptions}
+                  value={skinsTeamPairing}
+                  onChange={setSkinsTeamPairing}
+                  className="n-pairings"
+                />
+              ) : (
+                <Body muted small>Team Skins needs 4 players.</Body>
+              ))}
+            <Stepper label="Per skin" value={skinsDollar} min={0} max={100} step={0.5} onChange={setSkinsDollar} format={dollars} />
+            <Toggle label="Carryovers" detail="Tied holes roll into the next" value={skinsCarryovers} onChange={setSkinsCarryovers} />
+          </>
+        )}
+      </Card>
+
+      <Card className="n-game-card">
+        <Toggle label="3-Putt Poker" detail="Earn cards, pay fines, best hand wins" value={pokerEnabled} onChange={setPokerEnabled} />
+        {pokerEnabled && (
+          <>
+            <Stepper label="Buy-in" value={pokerBuyIn} min={0} max={500} step={1} onChange={setPokerBuyIn} format={dollars} />
+            <Stepper label="Per fine" value={pokerFineValue} min={0} max={100} step={0.5} onChange={setPokerFineValue} format={dollars} />
+            <Segmented
+              label="When hands are shown"
+              options={[
+                { value: 'live', label: 'As you go' },
+                { value: 'end', label: 'At the end' }
+              ]}
+              value={pokerRevealMode}
+              onChange={setPokerRevealMode}
+            />
+            {pokerRevealMode === 'end' && (
+              <Body muted small>
+                Card and fine counts stay visible, but hands stay face down until hole 18. Then the group reveals them together, in the order the players were entered.
+              </Body>
+            )}
+          </>
+        )}
+      </Card>
+
+      <Card className="n-game-card">
+        <Toggle label="Team Matchplay" detail="Best ball decides who buys lunch" value={matchplayEnabled} onChange={setMatchplayEnabled} />
+        {matchplayEnabled &&
+          (playerCount !== 4 ? (
+            <Body muted small>Team Matchplay needs 4 players.</Body>
+          ) : skinsEnabled && skinsMode === 'team' ? (
+            <Body muted small>Using your Skins teams.</Body>
+          ) : (
+            <Segmented
+              vertical
+              label="Matchplay teams"
+              options={pairingOptions}
+              value={matchplayTeamPairing}
+              onChange={setMatchplayTeamPairing}
+              className="n-pairings"
+            />
+          ))}
+      </Card>
+
+      <ErrorText>{error}</ErrorText>
+    </Screen>
   )
 }
 
