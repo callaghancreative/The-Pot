@@ -1,13 +1,14 @@
 """Run `eas build` for iOS with a pseudo-terminal, accepting EAS's default
 answer at each prompt. This lets the first build create the Apple signing
 credentials (with the App Store Connect API key from EXPO_ASC_* env vars),
-which EAS will not do in --non-interactive mode."""
+which EAS will not do in --non-interactive mode.
+GitHub sets CI=true, which also forces non-interactive mode, so it is unset."""
 import sys
 import time
 
 import pexpect
 
-cmd = 'npx --yes eas-cli@latest build --platform ios --profile production --no-wait ' + ' '.join(sys.argv[1:])
+cmd = 'env -u CI -u GITHUB_ACTIONS EAS_BUILD_NO_EXPO_GO_WARNING=true npx --yes eas-cli@latest build --platform ios --profile production --no-wait ' + ' '.join(sys.argv[1:])
 child = pexpect.spawn('/bin/bash', ['-c', cmd], encoding='utf-8', timeout=1800,
                       dimensions=(50, 200))
 child.logfile_read = sys.stdout
