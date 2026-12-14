@@ -48,7 +48,8 @@ export function PokerCard({ card, flipped = true, delay = 0, size = 'md', land }
   const rank = card.slice(0, -1)
   const suit = card.slice(-1)
   const red = suit === 'H' || suit === 'D'
-  const dims = size === 'lg' ? styles.lg : size === 'sm' ? styles.sm : styles.md
+  const dims = size === 'xl' ? styles.xl : size === 'lg' ? styles.lg : size === 'sm' ? styles.sm : styles.md
+  const big = size === 'lg' || size === 'xl'
 
   const frontRotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] })
   const backRotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] })
@@ -59,8 +60,8 @@ export function PokerCard({ card, flipped = true, delay = 0, size = 'md', land }
         <Text style={styles.backMark}>THE POT</Text>
       </Animated.View>
       <Animated.View style={[styles.face, styles.front, dims, { transform: [{ perspective: 800 }, { rotateY: frontRotate }] }]}>
-        <Text style={[styles.rank, size === 'lg' && styles.rankLg, size === 'sm' && styles.rankSm, red && styles.red]}>{rank === 'T' ? '10' : rank}</Text>
-        <Text style={[styles.suit, size === 'lg' && styles.suitLg, size === 'sm' && styles.suitSm, red && styles.red]}>{SUITS[suit] || suit}</Text>
+        <Text style={[styles.rank, big && styles.rankLg, size === 'xl' && styles.rankXl, size === 'sm' && styles.rankSm, red && styles.red]}>{rank === 'T' ? '10' : rank}</Text>
+        <Text style={[styles.suit, big && styles.suitLg, size === 'xl' && styles.suitXl, size === 'sm' && styles.suitSm, red && styles.red]}>{SUITS[suit] || suit}</Text>
       </Animated.View>
     </View>
   )
@@ -70,6 +71,7 @@ const styles = StyleSheet.create({
   sm: { width: 30, height: 42 },
   md: { width: 44, height: 62 },
   lg: { width: 52, height: 74 },
+  xl: { width: 56, height: 80 },
   face: {
     position: 'absolute',
     top: 0,
@@ -85,9 +87,11 @@ const styles = StyleSheet.create({
   backMark: { color: colors.gold, fontFamily: fonts.heading, fontSize: 9, transform: [{ rotate: '-30deg' }] },
   rank: { color: colors.charcoal, fontFamily: fonts.heading, fontSize: 18 },
   rankLg: { fontSize: 22 },
+  rankXl: { fontSize: 26 },
   rankSm: { fontSize: 13 },
   suitSm: { fontSize: 11 },
   suit: { color: colors.charcoal, fontSize: 16 },
   suitLg: { fontSize: 20 },
+  suitXl: { fontSize: 24 },
   red: { color: '#C2412D' }
 })
