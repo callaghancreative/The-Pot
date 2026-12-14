@@ -9,12 +9,12 @@ import time
 import pexpect
 
 cmd = 'env -u CI -u GITHUB_ACTIONS EAS_BUILD_NO_EXPO_GO_WARNING=true npx --yes eas-cli@latest build --platform ios --profile production --no-wait ' + ' '.join(sys.argv[1:])
-child = pexpect.spawn('/bin/bash', ['-c', cmd], encoding='utf-8', timeout=1800,
+child = pexpect.spawn('/bin/bash', ['-c', cmd], encoding='utf-8', timeout=900,
                       dimensions=(50, 200))
 child.logfile_read = sys.stdout
 
 while True:
-    i = child.expect([r'Apple ID:', r'Password', r'\? [^\n]*›', pexpect.EOF, pexpect.TIMEOUT])
+    i = child.expect([r'Apple ID:', r'Password', '›', pexpect.EOF, pexpect.TIMEOUT])
     if i in (0, 1):
         print('\n::error::EAS asked for an Apple ID login; the App Store Connect API key was not used.')
         child.terminate(force=True)
@@ -23,6 +23,10 @@ while True:
         time.sleep(0.5)
         child.send('\r')
         continue
+    if i == 4:
+        print('\n::error::Timed out waiting for EAS. Last output:\n' + str(child.before)[-2000:])
+        child.terminate(force=True)
+        sys.exit(1)
     break
 
 child.close()
