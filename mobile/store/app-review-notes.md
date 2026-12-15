@@ -17,7 +17,8 @@ THE POT is a scorekeeper for golf side games (Wolf, Skins, Team Matchplay and
 - There is no wagering against the house or other users, no odds, and no
   chance-based game played for value inside the app. The poker game turns golf
   results (one-putts, chip-ins, three-putts) into playing cards for a bit of fun.
-- No login is required. A profile is a display name kept on the device.
+- No login, email or password is required. The app signs in anonymously, and
+  a profile is just a display name.
 
 To try it: tap Create Round, enter four names, keep Wolf on, tap Create Round,
 then enter scores with the - and + buttons and tap Lock Hole for each hole.
