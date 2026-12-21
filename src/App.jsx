@@ -2947,7 +2947,7 @@ function App() {
     }
   }
 
-  function buildEventGameRows(roundId) {
+  function buildEventGameRows(roundId, playerCount) {
     const rows = []
 
     if (eventWolfEnabled) {
@@ -2957,7 +2957,8 @@ function App() {
         settings: {
           dollarsPerPoint: Number(eventWolfDollarPoint),
           birdieMultiplier: Number(eventBirdieMultiplier),
-          eagleMultiplier: Number(eventEagleMultiplier)
+          eagleMultiplier: Number(eventEagleMultiplier),
+          wolfOrder: makeRandomWolfOrder(playerCount)
         }
       })
     }
@@ -3091,7 +3092,7 @@ function App() {
 
       if (linkedPlayersError) throw linkedPlayersError
 
-      const gameRows = buildEventGameRows(linkedRound.id)
+      const gameRows = buildEventGameRows(linkedRound.id, cleanNames.length)
 
       if (gameRows.length > 0) {
         const { error: gamesError } = await supabase
@@ -5582,8 +5583,35 @@ function App() {
   return holes
 }
 
+// A random Wolf order for a new round, as player_order numbers (e.g. [3, 1, 4, 2]).
+// Stored in the Wolf game's settings so player_order (and the team pairings that
+// use it) stays as the names were entered.
+function makeRandomWolfOrder(playerCount) {
+  const order = Array.from({ length: playerCount }, (_, index) => index + 1)
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
+}
+
+// Players in Wolf order: the round's saved random order when it has one, otherwise
+// (rounds made before random order) the order the names were entered.
+function getWolfOrderPlayers(round) {
+  const players = [...(round?.players || [])].sort(
+    (a, b) => Number(a.player_order) - Number(b.player_order)
+  )
+  const wolfOrder = (round?.games || []).find(game => game.game_type === 'wolf')?.settings?.wolfOrder
+  if (!Array.isArray(wolfOrder) || wolfOrder.length !== players.length) return players
+
+  const ordered = wolfOrder
+    .map(order => players.find(player => Number(player.player_order) === Number(order)))
+    .filter(Boolean)
+  return new Set(ordered).size === players.length ? ordered : players
+}
+
 function getScheduledWolf(round, holeIndex, results = []) {
-  const players = round?.players || []
+  const players = getWolfOrderPlayers(round)
 
   if (!players.length) return null
 
@@ -5638,7 +5666,7 @@ function getScheduledWolf(round, holeIndex, results = []) {
       return lastTurnDifference
     }
 
-    return Number(a.player_order) - Number(b.player_order)
+    return players.indexOf(a) - players.indexOf(b)
   })[0]
 }
 
@@ -6090,7 +6118,8 @@ function formatMoney(value) {
           settings: {
             dollarsPerPoint: Number(wolfDollarPoint),
             birdieMultiplier: Number(birdieMultiplier),
-            eagleMultiplier: Number(eagleMultiplier)
+            eagleMultiplier: Number(eagleMultiplier),
+            wolfOrder: makeRandomWolfOrder(activePlayers.length)
           }
         })
       }
