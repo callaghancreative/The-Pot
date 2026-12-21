@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { ensureAnonymousUser } from './rounds'
 import { writeHoleRows } from './host'
 import { buildHoleWrite, pairingOrders } from '../../../shared/hole.js'
-import { makeEventCode, makeRoundCode } from '../../../shared/scoring.js'
+import { makeEventCode, makeRandomWolfOrder, makeRoundCode } from '../../../shared/scoring.js'
 
 // Multi-group events: an organiser creates the event and shares a 5-letter
 // code; each group's scorer enters their own fourball, which builds the field.
@@ -100,7 +100,7 @@ export async function enterEventGroup(eventCode, entry) {
 
     const games = []
     if (entry.games.wolf) {
-      games.push({ round_id: round.id, game_type: 'wolf', settings: { dollarsPerPoint: Number(entry.wolf.dollarsPerPoint), birdieMultiplier: Number(entry.wolf.birdieMultiplier), eagleMultiplier: Number(entry.wolf.eagleMultiplier) } })
+      games.push({ round_id: round.id, game_type: 'wolf', settings: { dollarsPerPoint: Number(entry.wolf.dollarsPerPoint), birdieMultiplier: Number(entry.wolf.birdieMultiplier), eagleMultiplier: Number(entry.wolf.eagleMultiplier), wolfOrder: makeRandomWolfOrder(entry.players.length) } })
     }
     if (entry.games.skins) {
       games.push({

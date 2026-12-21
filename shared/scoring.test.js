@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {
   calculateWolfPoints,
   getScheduledWolf,
+  makeRandomWolfOrder,
+  getWolfOrderPlayers,
   getCurrentSkinsValue,
   calculateSkinsTotals,
   deriveSkinsWinnerId,
@@ -70,6 +72,28 @@ test('wolf rotation follows player order, comeback holes go to the lowest', () =
   }))
   // p1 won a lone wolf, the other three are tied lowest; p2 waited longest.
   assert.equal(getScheduledWolf(r, 16, results).id, 'p2')
+})
+
+test('wolf rotation follows the saved random wolfOrder', () => {
+  const r = round(4)
+  r.games = [{ game_type: 'wolf', settings: { wolfOrder: [3, 1, 4, 2] } }]
+  assert.deepEqual(getWolfOrderPlayers(r).map(p => p.id), ['p3', 'p1', 'p4', 'p2'])
+  assert.equal(getScheduledWolf(r, 0).id, 'p3')
+  assert.equal(getScheduledWolf(r, 1).id, 'p1')
+  assert.equal(getScheduledWolf(r, 7).id, 'p2')
+  // A bad saved order falls back to entered order.
+  r.games[0].settings.wolfOrder = [1, 1, 2, 3]
+  assert.equal(getScheduledWolf(r, 0).id, 'p1')
+})
+
+test('makeRandomWolfOrder shuffles every player in once', () => {
+  for (let n = 3; n <= 4; n++) {
+    for (let i = 0; i < 50; i++) {
+      assert.deepEqual([...makeRandomWolfOrder(n)].sort(), Array.from({ length: n }, (_, k) => k + 1))
+    }
+  }
+  const firsts = new Set(Array.from({ length: 200 }, () => makeRandomWolfOrder(4)[0]))
+  assert.equal(firsts.size, 4)
 })
 
 test('deriveWolfOutcome compares best balls and flags birdies', () => {

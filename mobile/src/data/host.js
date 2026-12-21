@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../lib/supabase'
 import { ensureAnonymousUser } from './rounds'
 import { pairingOrders } from '../../../shared/hole.js'
-import { getPokerRevealTotalSteps, makeRoundCode } from '../../../shared/scoring.js'
+import { getPokerRevealTotalSteps, makeRandomWolfOrder, makeRoundCode } from '../../../shared/scoring.js'
 
 const HOSTED_KEY = 'thePotHostedRound'
 
@@ -80,7 +80,8 @@ export async function createRound(setup) {
       settings: {
         dollarsPerPoint: Number(setup.wolf.dollarsPerPoint),
         birdieMultiplier: Number(setup.wolf.birdieMultiplier),
-        eagleMultiplier: Number(setup.wolf.eagleMultiplier)
+        eagleMultiplier: Number(setup.wolf.eagleMultiplier),
+        wolfOrder: makeRandomWolfOrder(setup.players.length)
       }
     })
   }
