@@ -116,6 +116,14 @@ function nextMatchplayState(priorRow, holeWinner, matchplayRowCount) {
   return { leadTeam, leadAmount, decided, holesPlayed, holesRemaining }
 }
 
+// Result rows in the order the holes were played. A round that tees off on hole
+// 10 plays 10-18 then 1-9, so sorting by hole number would put them out of order.
+function inPlayOrder(round, rows) {
+  const start = Number(round?.starting_hole) || 1
+  const position = row => (Number(row.hole) - start + 18) % 18
+  return [...(rows || [])].sort((a, b) => position(a) - position(b))
+}
+
 // Turn the persisted rows into a headline + detail line for display.
 // `teamLabel` (the team currently winning lunch, or '' when all square /
 // not started) and `statusText` (the score itself) are rendered in different
@@ -127,9 +135,7 @@ function summariseMatchplay(round, results) {
   const label = teamId =>
     teamId === 'team1' ? teams[0].label : teams[1].label
 
-  const sorted = [...(results || [])].sort(
-    (a, b) => Number(a.hole) - Number(b.hole)
-  )
+  const sorted = inPlayOrder(round, results)
   const latest = sorted.at(-1) || null
   const holesPlayed = sorted.length
   const roundComplete = round.status === 'completed' || round.holeIndex >= 18
@@ -1422,6 +1428,7 @@ export {
   deriveMatchplayHole,
   signedMatchplayLead,
   nextMatchplayState,
+  inPlayOrder,
   summariseMatchplay,
   getCurrentSkinsValue,
   calculateSkinsTotals,

@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { summariseMatchplay } from './scoring.js'
 import { buildHoleWrite, buildSeasonRows, currentWolfStake, readRoundHole, togglePokerFlag } from './hole.js'
 
 const players = [1, 2, 3, 4].map(n => ({ id: `p${n}`, name: `P${n}`, player_order: n, profile_id: n < 4 ? `prof${n}` : null }))
@@ -112,4 +113,19 @@ test('editing an earlier hole rebuilds later carryovers', async () => {
   const out = replayFromHole({ round: r, results, sequence: seq, editIndex: 0, playedCount: 2, inputs })
   assert.equal(out.writes[0].write.skinsRow.winner_player_id, 'p2')
   assert.equal(out.writes[1].write.skinsRow.skins_won, 1)
+})
+
+test('matchplay carries the lead past hole 18 when the round starts on hole 10', () => {
+  const r = { ...round([{ game_type: 'matchplay', settings: {} }]), starting_hole: 10 }
+  const matchplay = []
+  const play = hole => {
+    const w = buildHoleWrite({ round: r, hole, holePar: 4, holeScores: { p1: '3', p2: '4', p3: '4', p4: '4' }, prior: { matchplay } })
+    if (w.matchplayRow) matchplay.push(w.matchplayRow)
+  }
+  // Team one wins every hole, so the match is over 10&8 on hole 1.
+  ;[10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 2, 3].forEach(play)
+  assert.equal(matchplay.length, 10)
+  assert.equal(matchplay.at(-1).lead_amount, 10)
+  assert.equal(matchplay.at(-1).decided, true)
+  assert.equal(summariseMatchplay(r, matchplay).statusText, 'Win lunch · 10&8')
 })
