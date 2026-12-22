@@ -6,6 +6,7 @@ import { Segmented, Stepper } from '../components/controls'
 import { useProfile } from '../data/profile'
 import { aggregateSeasonRows, fetchSeasonRows, formatPoints, getGroupRoundRows } from '../data/season'
 import { colors, fonts, radius, space } from '../lib/theme'
+import { reportError } from '../lib/monitor'
 
 export default function Standings() {
   const { profile, golfGroups } = useProfile()
@@ -21,6 +22,7 @@ export default function Standings() {
       setRows(await fetchSeasonRows(year))
       setError('')
     } catch (err) {
+      reportError(err)
       setError(err.message || 'Could not load the standings.')
     } finally {
       setRefreshing(false)

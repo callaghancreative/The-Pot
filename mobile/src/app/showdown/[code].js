@@ -15,6 +15,7 @@ import { haptic } from '../../lib/haptics'
 import { duration, ease, isReduceMotion } from '../../lib/motion'
 import { colors, fonts, radius, space } from '../../lib/theme'
 import { comparePokerHands } from '../../../../shared/scoring.js'
+import { reportError } from '../../lib/monitor'
 
 const plural = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`
 
@@ -75,6 +76,7 @@ export default function Showdown() {
     saveQueue.current = saveQueue.current
       .then(() => revealNextPokerHand({ ...serverRound, poker_reveal_step: from }))
       .catch(err => {
+        reportError(err)
         // Put the showdown back where the saved state is and say why.
         haptic.error()
         setLocalStep(null)

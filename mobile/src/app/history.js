@@ -6,6 +6,7 @@ import { Stepper } from '../components/controls'
 import { useProfile } from '../data/profile'
 import { fetchSeasonRows, formatPoints, ordinal } from '../data/season'
 import { formatMoney, spokenMoney } from '../lib/format'
+import { reportError } from '../lib/monitor'
 
 const dateFormat = new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -24,6 +25,7 @@ export default function History() {
       setRows(all.filter(row => row.profile_id === profile.id))
       setError('')
     } catch (err) {
+      reportError(err)
       setError(err.message || 'Could not load your rounds.')
     } finally {
       setRefreshing(false)

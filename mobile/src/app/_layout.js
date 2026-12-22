@@ -1,3 +1,4 @@
+import { withCrashReports } from '../lib/monitor'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { Platform, View } from 'react-native'
@@ -8,7 +9,7 @@ import { colors } from '../lib/theme'
 import { ProfileProvider } from '../data/profile'
 import { useReducedMotion } from '../lib/motion'
 
-export default function RootLayout() {
+function RootLayout() {
   const [fontsLoaded] = useFonts({ BricolageGrotesque_700Bold, Inter_400Regular, Inter_600SemiBold })
   // Native iOS push (with edge swipe back); a quick fade when Reduce Motion is on.
   const reduceMotion = useReducedMotion()
@@ -37,3 +38,5 @@ export default function RootLayout() {
     </SafeAreaProvider>
   )
 }
+
+export default withCrashReports(RootLayout)

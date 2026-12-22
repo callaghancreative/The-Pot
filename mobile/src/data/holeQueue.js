@@ -3,6 +3,7 @@ import { AppState } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../lib/supabase'
 import { applyHoleOps, isNetworkError, runHoleOp } from '../../../shared/holeSync.js'
+import { reportError } from '../lib/monitor'
 
 // Holes the host has locked but the server doesn't have yet. They are shown
 // on screen straight away, kept on the phone (so closing the app loses
@@ -88,6 +89,7 @@ export function useHoleQueue({ round, results, fetchedAt, online, onSynced }) {
           const sentAt = Date.now()
           commit(opsRef.current.map(op => (op.id === next.id ? { ...op, sentAt } : op)))
         } catch (err) {
+          reportError(err)
           const network = isNetworkError(err)
           setStatus(network ? { state: 'offline' } : { state: 'error', hole: next.hole, message: err?.message || 'The server didn’t accept it.' })
           const delay = RETRY_DELAYS[Math.min(attempt.current, RETRY_DELAYS.length - 1)]

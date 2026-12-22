@@ -4,6 +4,7 @@ import { Body, Button, ErrorText, Eyebrow, Field, Heading, Screen, SectionTitle 
 import { Segmented } from '../../components/controls'
 import { createEvent } from '../../data/events'
 import { haptic } from '../../lib/haptics'
+import { reportError } from '../../lib/monitor'
 
 export default function CreateEvent() {
   const [name, setName] = useState('')
@@ -19,6 +20,7 @@ export default function CreateEvent() {
       haptic.win()
       router.replace(`/event/${event.event_code}?created=1`)
     } catch (err) {
+      reportError(err)
       haptic.error()
       setError(err.message || 'Could not create the event.')
     } finally {

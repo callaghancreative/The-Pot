@@ -4,6 +4,7 @@ import { Body, Button, Card, ErrorText, Field, Pill } from './ui'
 import { useProfile } from '../data/profile'
 import { haptic } from '../lib/haptics'
 import { colors, fonts, space } from '../lib/theme'
+import { reportError } from '../lib/monitor'
 
 // The profile's people screens: My Golfers, Line-ups and Crews.
 
@@ -19,6 +20,7 @@ export function useAction() {
       haptic[success || 'confirm']()
       return true
     } catch (err) {
+      reportError(err)
       haptic.error()
       setError(err.message || 'Something went wrong.')
       return false

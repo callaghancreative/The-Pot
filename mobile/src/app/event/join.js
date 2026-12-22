@@ -3,6 +3,7 @@ import { router } from 'expo-router'
 import { Body, Button, ErrorText, Eyebrow, Field, Heading, Screen } from '../../components/ui'
 import { fetchEventByCode } from '../../data/events'
 import { haptic } from '../../lib/haptics'
+import { reportError } from '../../lib/monitor'
 
 export default function JoinEvent() {
   const [code, setCode] = useState('')
@@ -24,6 +25,7 @@ export default function JoinEvent() {
       haptic.win()
       router.replace(`/event/${clean}`)
     } catch (err) {
+      reportError(err)
       haptic.error()
       setError(err.message || 'Could not find the event.')
     } finally {
