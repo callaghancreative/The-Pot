@@ -144,6 +144,14 @@ function nextMatchplayState(priorRow, holeWinner, matchplayRowCount) {
   return { leadTeam, leadAmount, decided, holesPlayed, holesRemaining }
 }
 
+// Result rows in the order the holes were played. A round that tees off on hole
+// 10 plays 10-18 then 1-9, so sorting by hole number would put them out of order.
+function inPlayOrder(round, rows) {
+  const start = Number(round?.starting_hole) || 1
+  const position = row => (Number(row.hole) - start + 18) % 18
+  return [...(rows || [])].sort((a, b) => position(a) - position(b))
+}
+
 // Turn the persisted rows into a headline + detail line for display.
 // `teamLabel` (the team currently winning lunch, or '' when all square /
 // not started) and `statusText` (the score itself) are rendered in different
@@ -155,9 +163,7 @@ function summariseMatchplay(round, results) {
   const label = teamId =>
     teamId === 'team1' ? teams[0].label : teams[1].label
 
-  const sorted = [...(results || [])].sort(
-    (a, b) => Number(a.hole) - Number(b.hole)
-  )
+  const sorted = inPlayOrder(round, results)
   const latest = sorted.at(-1) || null
   const holesPlayed = sorted.length
   const roundComplete = round.status === 'completed' || round.holeIndex >= 18
@@ -1555,7 +1561,7 @@ function buildHoleWrite({ round, hole, holeScores, holePar, wolfPlayerId, partne
   if (hasGame('matchplay') && !priorMatchplay.some(row => row.decided)) {
     const outcome = deriveMatchplayHole(getMatchplayTeams(round), scoreByPlayerId)
     if (outcome) {
-      const priorRow = [...priorMatchplay].sort((a, b) => Number(a.hole) - Number(b.hole)).at(-1)
+      const priorRow = inPlayOrder(round, priorMatchplay).at(-1)
       const state = nextMatchplayState(priorRow, outcome.holeWinner, priorMatchplay.length)
       write.matchplayRow = {
         round_id: round.id,
@@ -4974,9 +4980,7 @@ function App() {
       const holeOutcome = deriveMatchplayHole(teams, scoreByPlayerId)
 
       if (holeOutcome) {
-        const priorRow = [...matchplayResults]
-          .sort((a, b) => Number(a.hole) - Number(b.hole))
-          .at(-1)
+        const priorRow = inPlayOrder(activeRound, matchplayResults).at(-1)
 
         const state = nextMatchplayState(
           priorRow,
