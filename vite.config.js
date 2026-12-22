@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   build: {
     target: 'es2020',
+    // Lets error reports point at real lines. The code is already public on GitHub.
+    sourcemap: true,
     rollupOptions: {
       output: {
         // Split the rarely-changing vendor code (React + Supabase) into its

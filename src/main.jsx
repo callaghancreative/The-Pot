@@ -1,3 +1,4 @@
+import { onReactError } from './lib/monitor'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
@@ -14,7 +15,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') updateSW()
 })
 
-createRoot(document.getElementById('root')).render(
+createRoot(document.getElementById('root'), { onUncaughtError: onReactError }).render(
   <StrictMode>
     <App />
   </StrictMode>,
