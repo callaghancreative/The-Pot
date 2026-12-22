@@ -13,6 +13,7 @@ import {
   getMatchplayTeams,
   getSkinsSettings,
   getSkinsTeams,
+  inPlayOrder,
   makeEmptyPokerSelection,
   nettPokerFlagsFromScore,
   nextMatchplayState
@@ -177,7 +178,7 @@ export function buildHoleWrite({
   if (hasGame(round, 'matchplay') && !matchplayResults.some(row => row.decided)) {
     const outcome = deriveMatchplayHole(getMatchplayTeams(round), scoreByPlayerId)
     if (outcome) {
-      const priorRow = [...matchplayResults].sort((a, b) => Number(a.hole) - Number(b.hole)).at(-1)
+      const priorRow = inPlayOrder(round, matchplayResults).at(-1)
       const state = nextMatchplayState(priorRow, outcome.holeWinner, matchplayResults.length)
       write.matchplayRow = {
         round_id: round.id,
