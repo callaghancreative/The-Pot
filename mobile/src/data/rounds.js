@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
+import { reportError } from '../lib/monitor'
 
 export async function ensureAnonymousUser() {
   const { data: { session }, error: sessionError } = await supabase.auth.getSession()
@@ -114,6 +115,7 @@ export function useLiveRound(roundCode) {
       setFetchedAt(startedAt)
       setError('')
     } catch (err) {
+      reportError(err)
       setError(err.message || 'Could not load the round.')
     } finally {
       setLoading(false)

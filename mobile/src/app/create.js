@@ -9,6 +9,7 @@ import { PlayerPicker } from '../components/PlayerPicker'
 import { haptic } from '../lib/haptics'
 import { formatDollars } from '../lib/format'
 import { space } from '../lib/theme'
+import { reportError } from '../lib/monitor'
 
 const PAIRINGS = [
   { value: '12v34', a: [0, 1], b: [2, 3] },
@@ -72,6 +73,7 @@ export default function CreateRound() {
       haptic.win()
       router.replace(`/host/${round.round_code}?created=1`)
     } catch (err) {
+      reportError(err)
       haptic.error()
       setError(err.message || 'Something went wrong creating the round.')
     } finally {

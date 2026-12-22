@@ -14,6 +14,7 @@ import { haptic } from '../../../lib/haptics'
 import { colors, fonts, minTouch, radius, space } from '../../../lib/theme'
 import { getScheduledWolf, makePokerSelections } from '../../../../../shared/scoring.js'
 import { togglePokerFlag } from '../../../../../shared/hole.js'
+import { reportError } from '../../../lib/monitor'
 
 const POKER_FLAGS = [
   { key: 'onePutt', label: '1-putt', detail: '+1 card' },
@@ -59,7 +60,10 @@ export default function EventScoring() {
   }, [myGroup?.round_id])
 
   useEffect(() => {
-    loadSide().catch(err => setError(err.message))
+    loadSide().catch(err => {
+      reportError(err)
+      setError(err.message)
+    })
   }, [loadSide])
 
   // Start on the group's current hole.
@@ -133,6 +137,7 @@ export default function EventScoring() {
         setHole(outcome.nextHole)
       }
     } catch (err) {
+      reportError(err)
       haptic.error()
       setError(describeSaveError(err))
     } finally {

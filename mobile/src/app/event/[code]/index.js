@@ -11,6 +11,7 @@ import { useProfile } from '../../../data/profile'
 import { haptic } from '../../../lib/haptics'
 import { formatDollars } from '../../../lib/format'
 import { colors, fonts, space } from '../../../lib/theme'
+import { reportError } from '../../../lib/monitor'
 
 export default function EventLobby() {
   const { code, created } = useLocalSearchParams()
@@ -125,6 +126,7 @@ function EnterGroup({ eventCode, onEntered }) {
       haptic.win()
       await onEntered()
     } catch (err) {
+      reportError(err)
       haptic.error()
       setError(err.message || 'Could not enter your group in the event.')
     } finally {

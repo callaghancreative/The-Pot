@@ -3,6 +3,7 @@ import { router } from 'expo-router'
 import { Body, Button, ErrorText, Eyebrow, Field, Heading, Screen } from '../components/ui'
 import { fetchRoundByCode } from '../data/rounds'
 import { haptic } from '../lib/haptics'
+import { reportError } from '../lib/monitor'
 
 export default function JoinRound() {
   const [code, setCode] = useState('')
@@ -28,6 +29,7 @@ export default function JoinRound() {
       haptic.win()
       router.replace(`/round/${clean}`)
     } catch (err) {
+      reportError(err)
       haptic.error()
       setError(err.message || 'Could not join the round.')
     } finally {

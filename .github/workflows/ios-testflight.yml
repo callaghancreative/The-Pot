@@ -48,6 +48,18 @@ jobs:
           cp "$RUNNER_TEMP/AuthKey.p8" mobile/AuthKey.p8
           echo "EXPO_ASC_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
 
+      # Optional: with the SENTRY_AUTH_TOKEN repository secret, Expo's cloud can
+      # send Sentry the map that turns crash reports into real line numbers.
+      - name: Crash report line numbers
+        continue-on-error: true
+        working-directory: mobile
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then echo "No SENTRY_AUTH_TOKEN secret, skipping."; exit 0; fi
+          npx --yes eas-cli@latest env:set --name SENTRY_AUTH_TOKEN --value "$SENTRY_AUTH_TOKEN" \
+            --environment production --visibility secret --scope project --non-interactive
+
       - name: Build in Expo's cloud
         working-directory: mobile
         run: |

@@ -5,6 +5,7 @@ import { ensureAnonymousUser } from './rounds'
 import { writeHoleRows } from './host'
 import { buildHoleWrite, pairingOrders } from '../../../shared/hole.js'
 import { makeEventCode, makeRandomWolfOrder, makeRoundCode } from '../../../shared/scoring.js'
+import { reportError } from '../lib/monitor'
 
 // Multi-group events: an organiser creates the event and shares a 5-letter
 // code; each group's scorer enters their own fourball, which builds the field.
@@ -323,6 +324,7 @@ export function useLiveEvent(eventCode) {
         setError('')
         return fresh
       } catch (err) {
+        reportError(err)
         setError(err.message || 'Could not load the event.')
         return null
       } finally {
