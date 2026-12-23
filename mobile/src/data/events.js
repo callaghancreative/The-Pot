@@ -6,6 +6,7 @@ import { writeHoleRows } from './host'
 import { buildHoleWrite, pairingOrders } from '../../../shared/hole.js'
 import { makeEventCode, makeRandomWolfOrder, makeRoundCode } from '../../../shared/scoring.js'
 import { reportError } from '../lib/monitor'
+import { withFreshLogin } from '../../../shared/freshLogin.js'
 
 // Multi-group events: an organiser creates the event and shares a 5-letter
 // code; each group's scorer enters their own fourball, which builds the field.
@@ -313,7 +314,9 @@ export function useLiveEvent(eventCode) {
     async ({ quiet } = {}) => {
       if (!quiet) setRefreshing(true)
       try {
-        const [fresh, { data }] = await Promise.all([fetchEventByCode(eventCode), supabase.auth.getSession()])
+        const [fresh, { data }] = await withFreshLogin(supabase.auth, () =>
+          Promise.all([fetchEventByCode(eventCode), supabase.auth.getSession()])
+        )
         if (!fresh) {
           setError('Event not found. Check the code and try again.')
           return null
