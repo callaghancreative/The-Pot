@@ -1,7 +1,8 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createClient } from '@supabase/supabase-js'
-import { withFreshLogin } from './freshLogin.js'
+import { holdSavesWithoutLogin, withFreshLogin } from './freshLogin.js'
+import { isNetworkError, runHoleOp } from './holeSync.js'
 
 const START = Date.parse('2026-12-23T00:00:00Z')
 const HOUR = 3600
@@ -91,4 +92,57 @@ test('gives up with the original error when the login cannot be renewed', async 
     withFreshLogin({ refreshSession: async () => ({ data: { session: null } }) }, async () => { throw expired }, async () => {}),
     err => err === expired
   )
+})
+
+// The phone wakes after the login ran out, and the renewal loses signal. The
+// host locks a hole 20 seconds later, then the queue tries again.
+function hostWakesUp({ held }) {
+  mock.timers.enable({ apis: ['Date'], now: START })
+  const server = { signal: false, saves: [] }
+  const stored = new Map([['login', JSON.stringify(session())]])
+  const send = async (url, init) => {
+    if (String(url).includes('/token')) {
+      if (server.signal) return json(session())
+      mock.timers.tick(31_000)
+      server.signal = true
+      throw new TypeError('Network request failed')
+    }
+    const loggedIn = new Headers(init.headers).get('Authorization').includes('.')
+    server.saves.push(loggedIn)
+    return loggedIn
+      ? new Response(null, { status: 201 })
+      : json({ code: '42501', message: 'new row violates row-level security policy for table "skins_results"' }, 401)
+  }
+  const client = createClient('https://example.test', 'sb_publishable_test', {
+    auth: {
+      storageKey: 'login',
+      autoRefreshToken: false,
+      storage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) }
+    },
+    global: { fetch: held ? holdSavesWithoutLogin(() => client.auth, send) : send }
+  })
+  const op = { roundId: 'r1', games: ['skins'], holes: [{ hole: 5, skins: { round_id: 'r1', hole: 5 } }] }
+  mock.timers.tick((HOUR + 60) * 1000)
+  return { client, server, save: () => runHoleOp(client, op) }
+}
+
+test('without holding, a save after a failed renewal goes out with no login and is refused', async t => {
+  t.after(() => mock.timers.reset())
+  const { client, server, save } = hostWakesUp({ held: false })
+  await client.auth.getSession()
+  mock.timers.tick(20_000)
+  await assert.rejects(save, { code: '42501' })
+  assert.deepEqual(server.saves, [false])
+})
+
+test('a save after a failed renewal counts as lost signal, then goes through', async t => {
+  t.after(() => mock.timers.reset())
+  const { client, server, save } = hostWakesUp({ held: true })
+  await client.auth.getSession()
+  mock.timers.tick(20_000)
+  await assert.rejects(save, err => isNetworkError(err))
+  assert.deepEqual(server.saves, [])
+  mock.timers.tick(41_000)
+  await save()
+  assert.deepEqual(server.saves, [true])
 })

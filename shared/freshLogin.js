@@ -27,3 +27,18 @@ export async function withFreshLogin(auth, load, wait = sleep) {
     throw err
   }
 }
+
+// For that minute after a failed renewal, Supabase sends requests with no login
+// at all. Reads still work, but the server refuses saves, or quietly changes
+// nothing. This holds saves back instead: they fail with the renewal's own
+// error, which the app treats as lost signal and tries again.
+export function holdSavesWithoutLogin(getAuth, send) {
+  return async (url, init) => {
+    const isSave = String(url).includes('/rest/v1/') && !['GET', 'HEAD'].includes(init?.method || 'GET')
+    if (isSave) {
+      const { error } = await getAuth().getSession()
+      if (error) throw error
+    }
+    return send(url, init)
+  }
+}
