@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { ensureAnonymousUser } from './rounds'
+import { getHostedRound } from './host'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { createLogin } from '../../../shared/login.js'
+
+const login = createLogin(supabase, AsyncStorage)
 
 // The signed-in golfer's profile and everything hanging off it: saved golfers
 // (guests and linked golfers), saved groups (round line-ups of 2-4) and golf
@@ -66,15 +71,18 @@ async function fetchGolfGroups(profileId) {
 
 export function ProfileProvider({ children }) {
   const [user, setUser] = useState(null)
+  // null = this login has no profile yet, undefined = it couldn't be loaded.
   const [profile, setProfile] = useState(null)
+  // The name on this phone's old profile, while we ask if it's the golfer's own.
+  const [pendingName, setPendingName] = useState(null)
   const [savedGolfers, setSavedGolfers] = useState([])
   const [savedGroups, setSavedGroups] = useState([])
   const [golfGroups, setGolfGroups] = useState([])
   const [ready, setReady] = useState(false)
 
   const loadFor = useCallback(async nextUser => {
-    setUser(nextUser || null)
     if (!nextUser) {
+      setUser(null)
       setProfile(null)
       setSavedGolfers([])
       setSavedGroups([])
@@ -82,8 +90,9 @@ export function ProfileProvider({ children }) {
       return null
     }
     const { data, error } = await supabase.from('profiles').select(PROFILE_FIELDS).eq('id', nextUser.id).maybeSingle()
+    setUser(nextUser)
+    setProfile(error ? undefined : data || null)
     if (error) throw error
-    setProfile(data || null)
     if (data?.display_name) {
       const [golfers, groups, crews] = await Promise.all([
         fetchSavedGolfers(nextUser.id),
@@ -99,8 +108,12 @@ export function ProfileProvider({ children }) {
 
   useEffect(() => {
     let cancelled = false
-    supabase.auth
-      .getSession()
+    login
+      .pendingMove()
+      .then(name => {
+        if (!cancelled) setPendingName(name)
+        return supabase.auth.getSession()
+      })
       .then(({ data }) => (cancelled ? null : loadFor(data.session?.user || null)))
       .catch(() => {})
       .finally(() => !cancelled && setReady(true))
@@ -115,8 +128,39 @@ export function ProfileProvider({ children }) {
       return user
     }
 
+    const reload = async () => {
+      const { data, error } = await supabase.auth.getSession()
+      if (error) throw error
+      return loadFor(data.session?.user || null)
+    }
+
     return {
-      refresh: () => loadFor(user),
+      refresh: reload,
+
+      sendCode: login.sendCode,
+
+      async verifyCode(sent, code) {
+        setPendingName(await login.verifyCode(sent, code, profile?.display_name))
+        await reload()
+      },
+
+      async joinProfile() {
+        await login.joinProfile()
+        setPendingName(null)
+        await reload()
+      },
+
+      async undoLogin() {
+        await login.undoLogin()
+        setPendingName(null)
+        await reload()
+      },
+
+      async logOut() {
+        if (await getHostedRound()) throw new Error('Finish or leave the round you’re scoring first.')
+        await login.logOut()
+        await loadFor(null)
+      },
 
       async saveProfile(name) {
         const displayName = name.trim()
@@ -250,18 +294,15 @@ export function ProfileProvider({ children }) {
       },
 
       // Required by Apple for any app that creates accounts. Removes the
-      // profile and the golfer lists it owns, then signs this phone out.
+      // profile, the golfer lists it owns and the login's email, then signs
+      // this phone out.
       async deleteProfile() {
-        const me = requireUser()
-        for (const [tableName, column] of [['saved_groups', 'owner_user_id'], ['saved_golfers', 'owner_user_id'], ['profiles', 'id']]) {
-          const { error } = await supabase.from(tableName).delete().eq(column, me.id)
-          if (error) throw error
-        }
-        await supabase.auth.signOut()
+        requireUser()
+        await login.deleteAccount()
         await loadFor(null)
       }
     }
-  }, [user, savedGolfers, savedGroups, golfGroups, loadFor])
+  }, [user, profile, savedGolfers, savedGroups, golfGroups, loadFor])
 
   // People you can put in a round: you, then saved golfers.
   const golferChoices = useMemo(() => {
@@ -278,6 +319,7 @@ export function ProfileProvider({ children }) {
     return choices
   }, [profile, savedGolfers])
 
-  const value = { ready, user, profile, savedGolfers, savedGroups, golfGroups, golferChoices, ...actions }
+  const loggedIn = Boolean(user && !user.is_anonymous)
+  const value = { ready, user, loggedIn, pendingName, profile, savedGolfers, savedGroups, golfGroups, golferChoices, ...actions }
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>
 }

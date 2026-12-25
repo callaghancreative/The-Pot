@@ -4,6 +4,7 @@ import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { Body, Button, Card, ErrorText, Eyebrow, Field, Heading, Screen, SectionTitle, goHome } from '../components/ui'
 import { Loading } from '../components/Motion'
+import { LoginFlow } from '../components/LoginFlow'
 import { useProfile } from '../data/profile'
 import { useAction } from '../components/ProfileSections'
 import { haptic } from '../lib/haptics'
@@ -12,22 +13,46 @@ import { colors, fonts, space } from '../lib/theme'
 export default function ProfileScreen() {
   const p = useProfile()
   if (!p.ready) return <Screen><Loading rows={2} /></Screen>
-  return p.profile?.display_name ? <MyProfile /> : <ProfileSetup />
+  if (p.pendingName || (p.loggedIn && !p.profile)) return <Screen><LoginFlow /></Screen>
+  if (p.profile === undefined) return <CouldNotLoad />
+  return p.profile ? <MyProfile /> : <ProfileSetup />
+}
+
+function CouldNotLoad() {
+  const { refresh } = useProfile()
+  const { busy, error, run } = useAction()
+  return (
+    <Screen>
+      <Eyebrow>MY PROFILE</Eyebrow>
+      <Heading>Couldn’t load your profile.</Heading>
+      <Body muted>Try again when you have signal.</Body>
+      <ErrorText>{error}</ErrorText>
+      <Button title="Try Again" loading={busy} onPress={() => run(() => refresh())} />
+    </Screen>
+  )
 }
 
 function ProfileSetup() {
   const { saveProfile } = useProfile()
   const [name, setName] = useState('')
+  const [nameOnly, setNameOnly] = useState(false)
   const { busy, error, run } = useAction()
   return (
     <Screen>
       <Eyebrow>MY PROFILE</Eyebrow>
       <Heading>Make it official.</Heading>
-      <Body muted>Add your name and you’re in. No login required.</Body>
-      <Field label="YOUR NAME" value={name} onChangeText={setName} placeholder="Ben" autoCapitalize="words" autoFocus textContentType="givenName" returnKeyType="done" onSubmitEditing={() => run(() => saveProfile(name), { success: 'win' })} />
-      <ErrorText>{error}</ErrorText>
-      <Button title="Create My Profile" loading={busy} onPress={() => run(() => saveProfile(name), { success: 'win' })} feedback="press" />
-      <Body muted style={styles.small}>Your profile is kept on this phone.</Body>
+      <Body muted>Log in with your email and your rounds, golfers and standings follow you to any phone. No password.</Body>
+      <Button title="Log In With Email" onPress={() => router.push('/login')} />
+      {nameOnly ? (
+        <>
+          <Field label="YOUR NAME" value={name} onChangeText={setName} placeholder="Ben" autoCapitalize="words" autoFocus textContentType="givenName" returnKeyType="done" onSubmitEditing={() => run(() => saveProfile(name), { success: 'win' })} />
+          <ErrorText>{error}</ErrorText>
+          <Button title="Create My Profile" variant="secondary" loading={busy} onPress={() => run(() => saveProfile(name), { success: 'win' })} feedback="press" />
+          <Body muted style={styles.small}>A name on its own only works on this phone. You can add your email later.</Body>
+        </>
+      ) : (
+        <Button title="Skip, Just Use a Name" variant="ghost" onPress={() => setNameOnly(true)} />
+      )}
     </Screen>
   )
 }
@@ -36,12 +61,20 @@ function MyProfile() {
   const p = useProfile()
   const code = p.profile.golfer_code
   const del = useAction()
+  const out = useAction()
+
+  function confirmLogOut() {
+    Alert.alert('Log out?', 'Your profile stays safe. Log in with the same email to get it back.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log Out', onPress: () => out.run(() => p.logOut()).then(ok => ok && goHome()) }
+    ])
+  }
 
   function confirmDelete() {
     haptic.warn()
     Alert.alert(
       'Delete your profile?',
-      'This removes your profile, your saved golfers and your saved groups from THE POT. It can’t be undone.',
+      `This removes your profile, your saved golfers and your saved groups${p.loggedIn ? ', and the email you log in with,' : ''} from THE POT. It can’t be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -100,6 +133,18 @@ function MyProfile() {
       </Card>
 
       <SectionTitle title="Account" />
+      {p.loggedIn ? (
+        <>
+          <Body muted>Logged in as {p.user.email}</Body>
+          <ErrorText>{out.error}</ErrorText>
+          <Button title="Log Out" variant="secondary" onPress={confirmLogOut} loading={out.busy} />
+        </>
+      ) : (
+        <>
+          <Body muted>Your profile only lives on this phone. Add your email so you never lose it, and can use it on the website too.</Body>
+          <Button title="Add My Email" onPress={() => router.push('/login')} />
+        </>
+      )}
       <ErrorText>{del.error}</ErrorText>
       <Button title="Delete My Profile" variant="danger" onPress={confirmDelete} loading={del.busy} />
     </Screen>
