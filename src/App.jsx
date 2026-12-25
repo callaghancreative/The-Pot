@@ -8,6 +8,8 @@ import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-600.css'
 import '@fontsource/bricolage-grotesque/latin-700.css'
 import { supabase } from './lib/supabase'
+import { createLogin } from './lib/login'
+import { Login } from './Login'
 import { showsWrapped } from './lib/wrapped'
 import { describeHoleSaveError } from './lib/saves'
 import { noteNavigation, swipeHandlers, usePresence } from './lib/motion'
@@ -1378,6 +1380,7 @@ function nettPokerFlagsFromScore(value, par) {
 }
 
 const HOST_SESSION_KEY = 'thePotHostSession'
+const login = createLogin(supabase, window.localStorage)
 
 async function ensureAnonymousUser() {
   const {
@@ -1644,6 +1647,7 @@ const SCREEN_DEPTH = {
   home: 0,
   'profile-setup': 1,
   profile: 1,
+  login: 2,
   create: 1,
   join: 1,
   'create-event': 1,
@@ -1739,7 +1743,13 @@ function App() {
   const [error, setError] = useState('')
 
   const [authUser, setAuthUser] = useState(null)
+  // null = this login has no profile yet, undefined = it couldn't be loaded.
   const [userProfile, setUserProfile] = useState(null)
+  // The name on this device's old profile, while we ask if it's the golfer's own.
+  const [pendingName, setPendingName] = useState(null)
+  const [nameOnly, setNameOnly] = useState(false)
+  const loggedIn = Boolean(authUser && !authUser.is_anonymous)
+  const unfinishedLogin = Boolean(pendingName || (loggedIn && userProfile === null))
   const [authLoading, setAuthLoading] = useState(false)
   const [profileName, setProfileName] = useState('')
   const [savedGolfers, setSavedGolfers] = useState([])
@@ -2815,6 +2825,11 @@ function App() {
     setError('')
     setShareStatus('')
     setScreen('home')
+  }
+
+  function openLogin() {
+    setError('')
+    setScreen('login')
   }
 
   function openCreateEvent() {
@@ -3931,10 +3946,11 @@ function App() {
     if (!user) {
       setAuthUser(null)
       setUserProfile(null)
+      setSavedGolfers([])
+      setSavedGroups([])
+      setGolfGroups([])
       return null
     }
-
-    setAuthUser(user)
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
@@ -3942,9 +3958,10 @@ function App() {
       .eq('id', user.id)
       .maybeSingle()
 
+    setAuthUser(user)
+    setUserProfile(profileError ? undefined : profile || null)
     if (profileError) throw profileError
 
-    setUserProfile(profile || null)
     if (profile?.display_name) {
       setProfileName(profile.display_name)
       await Promise.all([
@@ -3961,11 +3978,76 @@ function App() {
     return profile || null
   }
 
+  async function reloadAccount() {
+    const { data, error: sessionError } = await supabase.auth.getSession()
+    if (sessionError) throw sessionError
+    await loadSignedInProfile(data.session?.user || null)
+  }
+
+  const loginActions = {
+    sendCode: login.sendCode,
+    reload: reloadAccount,
+    async verifyCode(sent, code) {
+      setPendingName(await login.verifyCode(sent, code, userProfile?.display_name))
+      await reloadAccount()
+    },
+    async joinProfile() {
+      await login.joinProfile()
+      setPendingName(null)
+      await reloadAccount()
+    },
+    async undoLogin() {
+      await login.undoLogin()
+      setPendingName(null)
+      await reloadAccount()
+    },
+    async saveName(name) {
+      if (!name.trim()) throw new Error('Enter the name you want your playing partners to see.')
+      await storeProfileName(name.trim())
+    }
+  }
+
+  async function logOut() {
+    if (localStorage.getItem(HOST_SESSION_KEY)) {
+      setError('Finish or leave the round you’re scoring first.')
+      return
+    }
+    if (!window.confirm('Log out? Your profile stays safe. Log in with the same email to get it back.')) return
+    await leaveAccount(login.logOut)
+  }
+
+  async function deleteProfile() {
+    if (!window.confirm(
+      `Delete your profile? This removes your profile, your saved golfers and your saved groups${loggedIn ? ', and the email you log in with,' : ''} from THE POT. It can’t be undone.`
+    )) return
+    await leaveAccount(login.deleteAccount)
+  }
+
+  async function leaveAccount(leave) {
+    setAuthLoading(true)
+    setError('')
+    try {
+      await leave()
+      await loadSignedInProfile(null)
+      setProfileName('')
+      setNameOnly(false)
+      setScreen('home')
+    } catch (err) {
+      console.error(err)
+      setError(err.message || 'Something went wrong.')
+    } finally {
+      setAuthLoading(false)
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
 
     async function initialiseAccount() {
       try {
+        const waiting = await login.pendingMove()
+        if (cancelled) return
+        setPendingName(waiting)
         const { data, error: sessionError } = await supabase.auth.getSession()
         if (sessionError) throw sessionError
         if (cancelled) return
@@ -3995,6 +4077,33 @@ function App() {
     }
   }, [])
 
+  async function storeProfileName(displayName) {
+    const profileUser = authUser || await ensureAnonymousUser()
+    setAuthUser(profileUser)
+
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .upsert(
+        {
+          id: profileUser.id,
+          display_name: displayName,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'id' }
+      )
+      .select('id, display_name, golfer_code, created_at, updated_at')
+      .single()
+
+    if (profileError) throw profileError
+
+    setUserProfile(profile)
+    await Promise.all([
+      loadSavedGolfers(profileUser.id),
+      loadSavedGroups(profileUser.id),
+      loadGolfGroups(profileUser.id)
+    ])
+  }
+
   async function saveProfile() {
     const displayName = profileName.trim()
 
@@ -4007,30 +4116,7 @@ function App() {
     setError('')
 
     try {
-      const profileUser = authUser || await ensureAnonymousUser()
-      setAuthUser(profileUser)
-
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .upsert(
-          {
-            id: profileUser.id,
-            display_name: displayName,
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: 'id' }
-        )
-        .select('id, display_name, golfer_code, created_at, updated_at')
-        .single()
-
-      if (profileError) throw profileError
-
-      setUserProfile(profile)
-      await Promise.all([
-        loadSavedGolfers(profileUser.id),
-        loadSavedGroups(profileUser.id),
-        loadGolfGroups(profileUser.id)
-      ])
+      await storeProfileName(displayName)
       setScreen('profile')
     } catch (profileError) {
       console.error(profileError)
@@ -6977,6 +7063,13 @@ function formatMoney(value) {
           </a>
         )}
 
+        {(unfinishedLogin || (userProfile && !loggedIn)) && (
+          <button type="button" className="n-login-card" onClick={openLogin}>
+            <strong>{unfinishedLogin ? 'Finish logging in' : 'Keep your profile safe'}</strong>
+            <span>{unfinishedLogin ? 'One quick step left.' : 'Add your email to use it on any phone.'}</span>
+          </button>
+        )}
+
         <div className="n-stack n-stack--md home-actions">
           <Button title="Create Round" onClick={openCreateRound} />
           <Button
@@ -7008,10 +7101,11 @@ function formatMoney(value) {
         <div className="n-split">
           <Button
             variant="ghost"
-            title={userProfile ? 'My Profile' : 'Create Profile'}
+            title={userProfile ? 'My Profile' : 'Log In'}
             onClick={() => {
               setError('')
-              setScreen(userProfile ? 'profile' : 'profile-setup')
+              if (unfinishedLogin || (authUser && userProfile === undefined)) openLogin()
+              else setScreen(userProfile ? 'profile' : 'profile-setup')
             }}
           />
           <Button
@@ -7670,11 +7764,38 @@ function formatMoney(value) {
     )
   }
 
+  if (screen === 'login') {
+    return (
+      <Screen onBack={() => setScreen(userProfile && !pendingName ? 'profile' : 'home')}>
+        <Login
+          user={authUser}
+          profile={userProfile}
+          pendingName={pendingName}
+          actions={loginActions}
+          onDone={() => setScreen('home')}
+        />
+      </Screen>
+    )
+  }
+
+  if (screen === 'profile-setup' && !userProfile && !nameOnly) {
+    return (
+      <Screen onBack={() => setScreen('home')}>
+        <Eyebrow>MY PROFILE</Eyebrow>
+        <Heading>Make it official.</Heading>
+        <Body muted>Log in with your email and your rounds, golfers and standings follow you to any phone. No password.</Body>
+        <Button title="Log In With Email" onClick={openLogin} />
+        <Button title="Skip, Just Use a Name" variant="ghost" onClick={() => setNameOnly(true)} />
+      </Screen>
+    )
+  }
+
   if (screen === 'profile-setup') {
     return (
       <Screen
         onBack={() => {
           setError('')
+          setNameOnly(false)
           setScreen(userProfile ? 'profile' : 'home')
         }}
         footer={
@@ -7686,8 +7807,8 @@ function formatMoney(value) {
         }
       >
         <Eyebrow>MY PROFILE</Eyebrow>
-        <Heading>Make it official.</Heading>
-        <Body muted>Add your name and you’re in. No login required.</Body>
+        <Heading>{userProfile ? 'Change your name.' : 'Just your name, then.'}</Heading>
+        <Body muted>This is the name your playing partners see.</Body>
         <Field
           label="DISPLAY NAME"
           type="text"
@@ -7699,7 +7820,7 @@ function formatMoney(value) {
             if (e.key === 'Enter') saveProfile()
           }}
         />
-        <Body muted small>Your profile stays on this device for now.</Body>
+        {!loggedIn && <Body muted small>A name on its own only works on this device. You can add your email later.</Body>}
         <ErrorText>{error}</ErrorText>
       </Screen>
     )
@@ -7806,6 +7927,18 @@ function formatMoney(value) {
             setScreen('profile-setup')
           }}
         />
+        {loggedIn ? (
+          <>
+            <Body muted>Logged in as {authUser.email}</Body>
+            <Button title="Log Out" variant="secondary" disabled={authLoading} onClick={logOut} />
+          </>
+        ) : (
+          <>
+            <Body muted>Your profile only lives on this device. Add your email so you never lose it, and can use it in the iPhone app too.</Body>
+            <Button title="Add My Email" onClick={openLogin} />
+          </>
+        )}
+        <Button title="Delete My Profile" variant="danger" disabled={authLoading} onClick={deleteProfile} />
         <ErrorText>{error}</ErrorText>
       </Screen>
     )

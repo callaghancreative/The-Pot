@@ -1842,10 +1842,33 @@
   line-height: 1.15;
 }
 
+.n-login-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--gold-tint);
+  color: var(--cream);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.n-login-card strong {
+  color: var(--gold);
+  font-family: var(--heading);
+  font-size: 19px;
+}
+
+.n-login-card:active,
 .n-wrapped:active {
   opacity: 0.85;
 }
 
+.n-login-card:focus-visible,
 .n-wrapped:focus-visible {
   outline: 3px solid var(--gold);
   outline-offset: 3px;
