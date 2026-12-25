@@ -4,6 +4,7 @@ const SITE = 'https://the-pot-golf.netlify.app'
 
 export const roundLink = code => `${SITE}/?round=${code}`
 export const eventLink = code => `${SITE}/?event=${code}`
+export const wrappedLink = `${SITE}/wrapped/`
 
 // Shares just the link, so whoever gets it can tap straight into the live
 // leaderboard (and "Copy" in the share sheet copies only the URL). iOS shows

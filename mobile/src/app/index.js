@@ -1,11 +1,13 @@
 import { useCallback, useState } from 'react'
 import { router, useFocusEffect } from 'expo-router'
-import { StyleSheet, Text, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Body, Button, Eyebrow, Heading, Screen } from '../components/ui'
 import { isConfigured } from '../lib/supabase'
 import { getHostedRound } from '../data/host'
 import { useProfile } from '../data/profile'
-import { colors, space } from '../lib/theme'
+import { wrappedLink } from '../lib/shareLink'
+import { showsWrapped } from '../lib/wrapped'
+import { colors, fonts, radius, space } from '../lib/theme'
 
 export default function Home() {
   const [hosted, setHosted] = useState(null)
@@ -29,6 +31,19 @@ export default function Home() {
         <Body style={{ color: colors.danger }}>
           Not connected: add the Supabase URL and key to mobile/.env (see .env.example).
         </Body>
+      )}
+
+      {showsWrapped(profile?.display_name) && (
+        <Pressable
+          onPress={() => Linking.openURL(wrappedLink)}
+          accessibilityRole="link"
+          accessibilityLabel="The Pot Wrapped 2026. Your season is in."
+          accessibilityHint="Opens in your browser"
+          style={({ pressed }) => [styles.wrapped, pressed && styles.pressed]}
+        >
+          <Text style={styles.wrappedTitle}>The Pot Wrapped 2026</Text>
+          <Text style={styles.wrappedNote}>Your season is in. Have a look.</Text>
+        </Pressable>
       )}
 
       <View style={styles.actions}>
@@ -67,6 +82,10 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   actions: { gap: space.md, marginTop: space.md },
+  wrapped: { backgroundColor: colors.danger, borderRadius: radius.lg, paddingVertical: 18, paddingHorizontal: 20, gap: space.xs },
+  pressed: { opacity: 0.85 },
+  wrappedTitle: { fontFamily: fonts.heading, fontSize: 22, lineHeight: 26, color: '#1C0D08' },
+  wrappedNote: { fontFamily: fonts.body, fontSize: 16, lineHeight: 22, color: '#1C0D08' },
   events: { marginTop: space.lg, gap: space.sm },
   eventButtons: { flexDirection: 'row', gap: space.sm },
   flex: { flex: 1 }
