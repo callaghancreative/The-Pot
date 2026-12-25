@@ -5,7 +5,13 @@ const db = {}
 const listeners = new Set()
 let idCounter = 1
 const uid = () => `demo-${idCounter++}`
-const user = { id: 'demo-user' }
+let user = { id: 'demo-user', is_anonymous: true }
+
+// Demo logins take the code 123456. taken@example.com is an account that
+// already exists on "another device".
+const taken = { id: 'demo-account', email: 'taken@example.com', is_anonymous: false }
+let pendingEmail = null
+const authError = code => ({ data: {}, error: Object.assign(new Error(code), { code }) })
 
 function table(name) {
   if (!db[name]) db[name] = []
@@ -130,10 +136,44 @@ class Query {
 
 export const fakeSupabase = {
   from: name => new Query(name),
+  rpc: async (name, args) => {
+    if (name === 'start_profile_move') return { data: user.id, error: null }
+    if (name === 'finish_profile_move') {
+      const moving = table('profiles').find(row => row.id === args.ticket)
+      if (moving && !table('profiles').some(row => row.id === user.id)) moving.id = user.id
+      else db.profiles = table('profiles').filter(row => row !== moving)
+    }
+    if (name === 'delete_my_account') db.profiles = table('profiles').filter(row => row.id !== user.id)
+    return { data: null, error: null }
+  },
   auth: {
-    getSession: async () => ({ data: { session: { user } }, error: null }),
-    signOut: async () => ({ error: null }),
-    signInAnonymously: async () => ({ data: { user }, error: null }),
+    getSession: async () => ({ data: { session: user && { user, access_token: user.id, refresh_token: user.id } }, error: null }),
+    signOut: async () => {
+      user = null
+      return { error: null }
+    },
+    signInAnonymously: async () => {
+      user = { id: uid(), is_anonymous: true }
+      return { data: { user }, error: null }
+    },
+    updateUser: async ({ email }) => {
+      if (email === taken.email) return authError('email_exists')
+      pendingEmail = email
+      return { data: { user }, error: null }
+    },
+    signInWithOtp: async ({ email }) => {
+      pendingEmail = email
+      return { data: {}, error: null }
+    },
+    verifyOtp: async ({ token }) => {
+      if (token !== '123456') return authError('otp_expired')
+      user = pendingEmail === taken.email ? taken : { id: user?.id || uid(), email: pendingEmail, is_anonymous: false }
+      return { data: { user }, error: null }
+    },
+    setSession: async ({ access_token }) => {
+      user = { id: access_token, is_anonymous: true }
+      return { data: { user }, error: null }
+    },
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     startAutoRefresh() {},
     stopAutoRefresh() {}

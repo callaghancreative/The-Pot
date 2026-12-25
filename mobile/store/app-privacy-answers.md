@@ -8,4 +8,10 @@ two under Diagnostics, once a build with crash reports is going out:
 | Crash Data | App Functionality | No | No |
 | Other Diagnostic Data | App Functionality | No | No |
 
+Once a build with email login is going out, also add this under Contact Info:
+
+| Data type | Used for | Linked to the user? | Used for tracking? |
+|---|---|---|---|
+| Email Address | App Functionality | Yes | No |
+
 Leave the existing answers (names, gameplay content, user ID) as they are.

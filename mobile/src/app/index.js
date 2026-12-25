@@ -11,7 +11,10 @@ import { colors, fonts, radius, space } from '../lib/theme'
 
 export default function Home() {
   const [hosted, setHosted] = useState(null)
-  const { profile } = useProfile()
+  const { ready, profile, loggedIn, pendingName } = useProfile()
+  // Once someone has a profile, nudge them to attach an email to it.
+  const unfinished = pendingName || (loggedIn && profile === null)
+  const askToLogIn = ready && (unfinished || (profile && !loggedIn))
   useFocusEffect(
     useCallback(() => {
       getHostedRound().then(setHosted)
@@ -46,6 +49,18 @@ export default function Home() {
         </Pressable>
       )}
 
+      {askToLogIn ? (
+        <Pressable
+          onPress={() => router.push('/login')}
+          accessibilityRole="button"
+          accessibilityLabel={unfinished ? 'Finish logging in. One quick step left.' : 'Keep your profile safe. Add your email to use it on any phone.'}
+          style={({ pressed }) => [styles.login, pressed && styles.pressed]}
+        >
+          <Text style={styles.loginTitle}>{unfinished ? 'Finish logging in' : 'Keep your profile safe'}</Text>
+          <Text style={styles.loginNote}>{unfinished ? 'One quick step left.' : 'Add your email to use it on any phone.'}</Text>
+        </Pressable>
+      ) : null}
+
       <View style={styles.actions}>
         {hosted?.roundCode && (
           <Button
@@ -68,7 +83,7 @@ export default function Home() {
 
       <View style={styles.eventButtons}>
         <Button
-          title={profile?.display_name ? 'My Profile' : 'Create Profile'}
+          title={profile?.display_name ? 'My Profile' : 'Log In'}
           variant="ghost"
           style={styles.flex}
           onPress={() => router.push('/profile')}
@@ -84,6 +99,9 @@ const styles = StyleSheet.create({
   actions: { gap: space.md, marginTop: space.md },
   wrapped: { backgroundColor: colors.danger, borderRadius: radius.lg, paddingVertical: 18, paddingHorizontal: 20, gap: space.xs },
   pressed: { opacity: 0.85 },
+  login: { backgroundColor: colors.goldTint, borderRadius: radius.lg, paddingVertical: 16, paddingHorizontal: 20, gap: space.xs },
+  loginTitle: { fontFamily: fonts.heading, fontSize: 19, lineHeight: 24, color: colors.gold },
+  loginNote: { fontFamily: fonts.body, fontSize: 15, lineHeight: 21, color: colors.cream },
   wrappedTitle: { fontFamily: fonts.heading, fontSize: 22, lineHeight: 26, color: '#1C0D08' },
   wrappedNote: { fontFamily: fonts.body, fontSize: 16, lineHeight: 22, color: '#1C0D08' },
   events: { marginTop: space.lg, gap: space.sm },
