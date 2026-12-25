@@ -79,6 +79,8 @@ export function ProfileProvider({ children }) {
   const [savedGroups, setSavedGroups] = useState([])
   const [golfGroups, setGolfGroups] = useState([])
   const [ready, setReady] = useState(false)
+  // What the home screen opens as: 'login' until they log in or skip it.
+  const [opening, setOpening] = useState('checking')
 
   const loadFor = useCallback(async nextUser => {
     if (!nextUser) {
@@ -104,6 +106,18 @@ export function ProfileProvider({ children }) {
       setGolfGroups(crews)
     }
     return data || null
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    // Someone in the middle of scoring a round goes straight back to it.
+    getHostedRound()
+      .then(hosted => !hosted && login.opensOnLogin())
+      .catch(() => false)
+      .then(asks => !cancelled && setOpening(asks ? 'login' : 'home'))
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -137,6 +151,11 @@ export function ProfileProvider({ children }) {
     return {
       refresh: reload,
 
+      skipLogin() {
+        login.skipLogin().catch(() => {})
+        setOpening('home')
+      },
+
       sendCode: login.sendCode,
 
       async verifyCode(sent, code) {
@@ -160,6 +179,7 @@ export function ProfileProvider({ children }) {
         if (await getHostedRound()) throw new Error('Finish or leave the round you’re scoring first.')
         await login.logOut()
         await loadFor(null)
+        setOpening('login')
       },
 
       async saveProfile(name) {
@@ -300,6 +320,7 @@ export function ProfileProvider({ children }) {
         requireUser()
         await login.deleteAccount()
         await loadFor(null)
+        setOpening('login')
       }
     }
   }, [user, profile, savedGolfers, savedGroups, golfGroups, loadFor])
@@ -320,6 +341,7 @@ export function ProfileProvider({ children }) {
   }, [profile, savedGolfers])
 
   const loggedIn = Boolean(user && !user.is_anonymous)
-  const value = { ready, user, loggedIn, pendingName, profile, savedGolfers, savedGroups, golfGroups, golferChoices, ...actions }
+  const asksToLogIn = opening === 'login' && !loggedIn && !pendingName
+  const value = { ready, opening, asksToLogIn, user, loggedIn, pendingName, profile, savedGolfers, savedGroups, golfGroups, golferChoices, ...actions }
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>
 }
