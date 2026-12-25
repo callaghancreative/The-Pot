@@ -9,7 +9,45 @@ import { wrappedLink } from '../lib/shareLink'
 import { showsWrapped } from '../lib/wrapped'
 import { colors, fonts, radius, space } from '../lib/theme'
 
-export default function Home() {
+export default function Opening() {
+  const { opening, asksToLogIn } = useProfile()
+  if (opening === 'checking') return <Screen logo="large" back={false} />
+  return asksToLogIn ? <Welcome /> : <Home />
+}
+
+// The opening screen for anyone who isn't logged in.
+function Welcome() {
+  const { profile, skipLogin } = useProfile()
+  const name = profile?.display_name
+  return (
+    <Screen logo="large" back={false}>
+      <Tagline />
+      <Body muted>
+        {name
+          ? `You’re playing as ${name}. Log in with your email to keep your rounds and standings safe, and use them on any phone.`
+          : 'Log in and your rounds, golfers and standings follow you to any phone. New here? Your email sets you up. No password.'}
+      </Body>
+      <View style={styles.actions}>
+        <Button title="Log In With Email" onPress={() => router.push('/login')} />
+        <Button title="Continue Without Login" variant="ghost" onPress={skipLogin} />
+      </View>
+    </Screen>
+  )
+}
+
+function Tagline() {
+  return (
+    <>
+      <Eyebrow>GOLF SIDE GAMES</Eyebrow>
+      <Heading size="xl" accessibilityLabel="Good golf. Bad decisions.">
+        Good golf.{'\n'}
+        <Text style={{ color: colors.gold }}>Bad decisions.</Text>
+      </Heading>
+    </>
+  )
+}
+
+function Home() {
   const [hosted, setHosted] = useState(null)
   const { ready, profile, loggedIn, pendingName } = useProfile()
   // Once someone has a profile, nudge them to attach an email to it.
@@ -23,11 +61,7 @@ export default function Home() {
 
   return (
     <Screen logo="large" back={false}>
-      <Eyebrow>GOLF SIDE GAMES</Eyebrow>
-      <Heading size="xl" accessibilityLabel="Good golf. Bad decisions.">
-        Good golf.{'\n'}
-        <Text style={{ color: colors.gold }}>Bad decisions.</Text>
-      </Heading>
+      <Tagline />
       <Body muted>Wolf. Skins. 3-Putt Poker.{'\n'}Keep the games running and the group honest.</Body>
 
       {!isConfigured && (

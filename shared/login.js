@@ -15,6 +15,7 @@
 // (The web app and the iPhone app each keep a copy of this file. Keep them the same.)
 
 const MOVE_KEY = 'thePotProfileMove'
+const SKIP_KEY = 'thePotLoginSkipped'
 
 const MESSAGES = {
   email_address_invalid: 'That email doesn’t look right. Check it and try again.',
@@ -65,6 +66,21 @@ export function createLogin(db, store) {
   }
 
   return {
+    // Whether the app should open on the login screen: nobody is logged in and
+    // they haven't skipped it on this device. With no signal the check can hang
+    // or fail, and then the app just opens as normal.
+    opensOnLogin: async (patience = 3000) => {
+      if (await store.getItem(SKIP_KEY)) return false
+      let timer
+      const tooSlow = new Promise(resolve => { timer = setTimeout(() => resolve(false), patience) })
+      const loggedOut = session().then(now => !now || Boolean(now.user.is_anonymous), () => false)
+      const answer = await Promise.race([loggedOut, tooSlow])
+      clearTimeout(timer)
+      return answer
+    },
+
+    skipLogin: async () => { await store.setItem(SKIP_KEY, 'yes') },
+
     // Emails a code. Hand what it returns to verifyCode.
     sendCode: typed => attempt(async () => {
       const email = typed.trim().toLowerCase()
@@ -135,12 +151,14 @@ export function createLogin(db, store) {
     logOut: () => attempt(async () => {
       check(await auth.signOut({ scope: 'local' }))
       await store.removeItem(MOVE_KEY)
+      await store.removeItem(SKIP_KEY)
     }),
 
     deleteAccount: () => attempt(async () => {
       check(await db.rpc('delete_my_account'))
       await auth.signOut({ scope: 'local' })
       await store.removeItem(MOVE_KEY)
+      await store.removeItem(SKIP_KEY)
     })
   }
 }
