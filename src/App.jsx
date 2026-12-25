@@ -8,6 +8,7 @@ import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-600.css'
 import '@fontsource/bricolage-grotesque/latin-700.css'
 import { supabase } from './lib/supabase'
+import { describeHoleSaveError } from './lib/saves'
 import { noteNavigation, swipeHandlers, usePresence } from './lib/motion'
 import { haptic } from './lib/haptics'
 import { dealPokerCards } from './lib/pokerDeck'
@@ -273,17 +274,6 @@ function makePokerSelections(players) {
   })
 
   return selections
-}
-
-// A hole save that fails because the phone lost signal shows the browser's
-// raw fetch error ("Failed to fetch", or "Load failed" on iPhone). Say what
-// happened instead. Saving again is always safe: rows are upserted.
-function describeHoleSaveError(err) {
-  const message = err?.message || ''
-  if (/failed to fetch|load failed|networkerror|network request failed/i.test(message)) {
-    return 'No signal, so this hole didn’t save. Your scores are still here. Tap the button again once you have signal.'
-  }
-  return message || 'Could not save the hole.'
 }
 
 function calculatePokerSelection(selection = {}) {

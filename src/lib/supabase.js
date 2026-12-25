@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { fakeSupabase } from './fakeSupabase'
+import { holdSavesWithoutLogin } from './saves'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -10,4 +11,6 @@ export const isDemo = import.meta.env.VITE_DEMO === '1'
 
 export const supabase = isDemo
   ? fakeSupabase
-  : createClient(supabaseUrl, supabaseKey)
+  : createClient(supabaseUrl, supabaseKey, {
+      global: { fetch: holdSavesWithoutLogin(() => supabase.auth, (url, init) => fetch(url, init)) }
+    })
