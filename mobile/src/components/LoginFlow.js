@@ -51,7 +51,7 @@ export function LoginFlow() {
         <Eyebrow>LOG IN</Eyebrow>
         <Heading>Check your email.</Heading>
         <Body muted>We sent a code to {sent.email}. It can take a minute, and it may land in junk.</Body>
-        <Field label="CODE" value={code} onChangeText={setCode} placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" autoFocus returnKeyType="done" onSubmitEditing={verify} />
+        <Field label="CODE" value={code} onChangeText={setCode} placeholder="From the email" keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" autoFocus returnKeyType="done" onSubmitEditing={verify} />
         <ErrorText>{error}</ErrorText>
         <Button title="Log In" loading={busy} onPress={verify} feedback="press" />
         <Button title={resent ? 'Code Sent Again' : 'Send It Again'} variant="ghost" disabled={busy} onPress={() => send(true)} />
