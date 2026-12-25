@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { reportError } from '../lib/monitor'
+import { withFreshLogin } from '../../../shared/freshLogin.js'
 
 export async function ensureAnonymousUser() {
   const { data: { session }, error: sessionError } = await supabase.auth.getSession()
@@ -98,12 +99,14 @@ export function useLiveRound(roundCode) {
     if (!quiet) setRefreshing(true)
     const startedAt = Date.now()
     try {
-      const fresh = await fetchRoundByCode(roundCode)
+      const { fresh, freshResults } = await withFreshLogin(supabase.auth, async () => {
+        const fresh = await fetchRoundByCode(roundCode)
+        return { fresh, freshResults: fresh && await fetchRoundResults(fresh) }
+      })
       if (!fresh) {
         setError('Round not found.')
         return
       }
-      const freshResults = await fetchRoundResults(fresh)
       // A slower, older fetch must not replace newer data.
       if (startedAt < latestStart.current) return
       latestStart.current = startedAt
