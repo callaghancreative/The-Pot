@@ -79,7 +79,7 @@ export function Login({ user, profile, pendingName, actions, onDone }) {
         <Eyebrow>LOG IN</Eyebrow>
         <Heading>Check your email.</Heading>
         <Body muted>We sent a code to {sent.email}. It can take a minute, and it may land in junk.</Body>
-        <Field label="CODE" inputMode="numeric" autoComplete="one-time-code" autoFocus placeholder="123456" value={code} onChange={e => setCode(e.target.value)} />
+        <Field label="CODE" inputMode="numeric" autoComplete="one-time-code" autoFocus placeholder="From the email" value={code} onChange={e => setCode(e.target.value)} />
         <ErrorText>{error}</ErrorText>
         <Button type="submit" title="Log In" loading={busy} loadingTitle="Just a moment…" />
         <Button title={resent ? 'Code Sent Again' : 'Send It Again'} variant="ghost" disabled={busy} onClick={() => send(true)} />
