@@ -54,7 +54,12 @@ export async function playRound({ page, app, scenario, random, problems }) {
   }
 
   // --- New round ---
-  await page.getByText('Create Round', { exact: true }).first().click()
+  // New devices open on the login screen.
+  const skip = page.getByText('Continue Without Login', { exact: true })
+  const create = page.getByText('Create Round', { exact: true }).first()
+  await skip.or(create).first().waitFor()
+  if (await skip.isVisible()) await skip.click()
+  await create.click()
   await named('radio', `${names.length} players`).click()
   for (const [i, name] of names.entries()) await page.getByPlaceholder(`Player ${i + 1}`, { exact: true }).fill(name)
   await step('Tee off on', scenario.start - 1)

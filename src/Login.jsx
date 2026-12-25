@@ -2,6 +2,30 @@ import { useState } from 'react'
 import { Body, Button, Card, ErrorText, Eyebrow, Field, Heading } from './ui'
 import { haptic } from './lib/haptics'
 
+// The opening screen for anyone who isn't logged in. `name` is set when this
+// device already has a profile without an email.
+export function Welcome({ name, onLogIn, onSkip }) {
+  return (
+    <>
+      <Eyebrow>GOLF SIDE GAMES</Eyebrow>
+      <Heading size="xl">
+        Good golf.
+        <br />
+        <span className="is-gold">Bad decisions.</span>
+      </Heading>
+      <Body muted>
+        {name
+          ? `You’re playing as ${name}. Log in with your email to keep your rounds and standings safe, and use them on any phone.`
+          : 'Log in and your rounds, golfers and standings follow you to any phone. New here? Your email sets you up. No password.'}
+      </Body>
+      <div className="n-stack n-stack--md home-actions">
+        <Button title="Log In With Email" onClick={onLogIn} />
+        <Button title="Continue Without Login" variant="ghost" onClick={onSkip} />
+      </div>
+    </>
+  )
+}
+
 // Logging in: email, code, and only when needed "is this profile yours?" and
 // a name. The step comes from the account itself, so closing the page halfway
 // picks up in the right place. (Same steps as LoginFlow.js in the iPhone app.)

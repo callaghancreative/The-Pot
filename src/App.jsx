@@ -9,7 +9,7 @@ import '@fontsource/inter/latin-600.css'
 import '@fontsource/bricolage-grotesque/latin-700.css'
 import { supabase } from './lib/supabase'
 import { createLogin } from './lib/login'
-import { Login } from './Login'
+import { Login, Welcome } from './Login'
 import { showsWrapped } from './lib/wrapped'
 import { describeHoleSaveError } from './lib/saves'
 import { noteNavigation, swipeHandlers, usePresence } from './lib/motion'
@@ -1382,6 +1382,13 @@ function nettPokerFlagsFromScore(value, par) {
 const HOST_SESSION_KEY = 'thePotHostSession'
 const login = createLogin(supabase, window.localStorage)
 
+// Someone opening a shared link, or picking their round back up, goes straight
+// there instead of being asked to log in first.
+const opensOnRound = () => {
+  const params = new URLSearchParams(window.location.search)
+  return Boolean(params.get('round') || params.get('event') || localStorage.getItem(HOST_SESSION_KEY))
+}
+
 async function ensureAnonymousUser() {
   const {
     data: { session },
@@ -1748,8 +1755,11 @@ function App() {
   // The name on this device's old profile, while we ask if it's the golfer's own.
   const [pendingName, setPendingName] = useState(null)
   const [nameOnly, setNameOnly] = useState(false)
+  // What the home screen opens as: 'login' until they log in or skip it.
+  const [opening, setOpening] = useState(() => (opensOnRound() ? 'home' : 'checking'))
   const loggedIn = Boolean(authUser && !authUser.is_anonymous)
   const unfinishedLogin = Boolean(pendingName || (loggedIn && userProfile === null))
+  const asksToLogIn = opening === 'login' && !loggedIn && !pendingName
   const [authLoading, setAuthLoading] = useState(false)
   const [profileName, setProfileName] = useState('')
   const [savedGolfers, setSavedGolfers] = useState([])
@@ -4031,6 +4041,7 @@ function App() {
       await loadSignedInProfile(null)
       setProfileName('')
       setNameOnly(false)
+      setOpening('login')
       setScreen('home')
     } catch (err) {
       console.error(err)
@@ -4039,6 +4050,23 @@ function App() {
       setAuthLoading(false)
     }
   }
+
+  function skipLogin() {
+    login.skipLogin().catch(console.error)
+    setOpening('home')
+  }
+
+  useEffect(() => {
+    if (opening !== 'checking') return
+    let cancelled = false
+    login
+      .opensOnLogin()
+      .catch(() => false)
+      .then(asks => !cancelled && setOpening(asks ? 'login' : 'home'))
+    return () => {
+      cancelled = true
+    }
+  }, [opening])
 
   useEffect(() => {
     let cancelled = false
@@ -7041,6 +7069,16 @@ function formatMoney(value) {
     )
   }
 
+  if (screen === 'home' && opening === 'checking') return <Screen back={false} logo="large" />
+
+  if (screen === 'home' && asksToLogIn) {
+    return (
+      <Screen back={false} logo="large" className="home-screen">
+        <Welcome name={userProfile?.display_name} onLogIn={openLogin} onSkip={skipLogin} />
+      </Screen>
+    )
+  }
+
   if (screen === 'home') {
     return (
       <Screen back={false} logo="large" className="home-screen">
@@ -7766,7 +7804,7 @@ function formatMoney(value) {
 
   if (screen === 'login') {
     return (
-      <Screen onBack={() => setScreen(userProfile && !pendingName ? 'profile' : 'home')}>
+      <Screen onBack={() => setScreen(userProfile && !pendingName && !asksToLogIn ? 'profile' : 'home')}>
         <Login
           user={authUser}
           profile={userProfile}
