@@ -64,3 +64,22 @@ test('error messages never repeat the email address', () => {
   assert.doesNotMatch(shown.message, /@/)
   assert.equal(shown.code, 'unexpected_failure')
 })
+
+test('opens on the login screen until someone logs in or skips it', async () => {
+  const { login } = await newDevice('Fresh')
+  assert.equal(await login.opensOnLogin(), true)
+  await login.skipLogin()
+  assert.equal(await login.opensOnLogin(), false)
+  await login.logOut()
+  assert.equal(await login.opensOnLogin(), true)
+
+  const other = await newDevice('Known')
+  await other.login.verifyCode(await other.login.sendCode('known@example.com'), '123456', 'Known')
+  assert.equal(await other.login.opensOnLogin(), false)
+})
+
+test('never holds the app up when the login can’t be checked', async () => {
+  const stuck = getSession => createLogin({ auth: { getSession } }, storage())
+  assert.equal(await stuck(() => new Promise(() => {})).opensOnLogin(20), false)
+  assert.equal(await stuck(async () => ({ data: { session: null }, error: new Error('Failed to fetch') })).opensOnLogin(), false)
+})
