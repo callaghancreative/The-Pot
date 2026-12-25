@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en-AU"><head><meta charset="utf-8">
+<title>The Pot Wrapped 2026</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#102a23">
+<meta name="description" content="Ben, Rhys and Joe. One season, on the record.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="The Pot Wrapped 2026">
+<meta property="og:description" content="Ben, Rhys and Joe. One season, on the record.">
+<meta property="og:url" content="https://the-pot-golf.netlify.app/wrapped/">
+<meta property="og:image" content="https://the-pot-golf.netlify.app/wrapped/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/the-pot-app-icon.png">
+<style>
+@font-face{font-family:'Bricolage Grotesque';font-weight:800;font-display:swap;src:url(bricolage-grotesque-latin-800-normal.woff2)}
+@font-face{font-family:Inter;font-weight:400;font-display:swap;src:url(inter-latin-400-normal.woff2)}
+@font-face{font-family:Inter;font-weight:600;font-display:swap;src:url(inter-latin-600-normal.woff2)}
+:root{color-scheme:dark;--forest:#102a23;--deep:#0b1f1a;--gold:#f5a900;--cream:#f6f0e4;--coral:#e5735c;--sage:#8fcb9b;--u:min(1vw,.52vh,5.2px)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--forest);color:var(--cream);font:16px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+#deck{height:100%;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;outline:0}
+#deck::-webkit-scrollbar{display:none}
+section{flex:0 0 100%;height:100%;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden auto;position:relative;background:var(--g);color:var(--i);isolation:isolate}
+.c{width:min(100%,520px);min-height:100%;margin:auto;padding:calc(var(--u)*13) max(22px,calc(var(--u)*7)) 92px;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*4.5);position:relative}
+.forest{--g:var(--forest);--i:var(--cream);--a:var(--gold);--l:#f6f0e426}
+.deep{--g:var(--deep);--i:var(--cream);--a:var(--gold);--l:#f6f0e426}
+.gold{--g:var(--gold);--i:var(--forest);--a:var(--forest);--l:#102a2333}
+.coral{--g:var(--coral);--i:#1c0d08;--a:#1c0d08;--l:#1c0d0833}
+.sage{--g:var(--sage);--i:var(--forest);--a:var(--forest);--l:#102a2333}
+.cream{--g:var(--cream);--i:var(--forest);--a:var(--forest);--l:#102a2326}
+h1,h2,.n,.name,button{font-family:'Bricolage Grotesque',Inter,sans-serif}
+h1,h2{margin:0;font-weight:800;font-size:calc(var(--u)*9.6);line-height:1.02;letter-spacing:-.02em;text-wrap:balance}
+p{margin:0;font-size:max(15px,calc(var(--u)*4.2));text-wrap:pretty}
+.n{font-weight:800;line-height:.82;letter-spacing:-.025em;font-size:calc(var(--u)*46);color:var(--a);margin-left:calc(var(--u)*-1.5);font-variant-numeric:tabular-nums}
+.s{font-size:max(13px,calc(var(--u)*3.4));opacity:.82}
+svg{display:block;width:100%;height:auto}
+.art{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.art svg{position:absolute}
+/* rows and bars */
+.rows{display:grid;gap:calc(var(--u)*3)}
+.row{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px 12px}
+.name{font-weight:800;font-size:calc(var(--u)*6.4);line-height:1.1}
+.row b{font:800 calc(var(--u)*6.4)/1.1 'Bricolage Grotesque',sans-serif;font-variant-numeric:tabular-nums}
+.bar{grid-column:1/-1;height:calc(var(--u)*5);background:var(--l);border-radius:99px;overflow:hidden;display:flex}
+.bar i{display:block;height:100%;width:var(--w);background:var(--k,var(--a))}
+.row small{grid-column:1/-1;font-size:max(13px,calc(var(--u)*3.4))}
+/* scorecard */
+.card{display:grid;grid-template-columns:repeat(9,1fr);gap:calc(var(--u)*1.2)}
+.card span{aspect-ratio:1;display:grid;place-items:center;font:800 calc(var(--u)*5)/1 'Bricolage Grotesque',sans-serif;border-radius:22%;background:var(--l)}
+.card .b{background:var(--gold);color:var(--forest);border-radius:50%}
+.card .e{background:var(--gold);color:var(--forest);border-radius:50%;box-shadow:0 0 0 calc(var(--u)*.5) var(--g),0 0 0 calc(var(--u)*.95) var(--gold)}
+/* playing cards */
+.hand{display:flex;margin:calc(var(--u)*3) 0}
+.hand span{flex:0 0 23%;aspect-ratio:5/7;margin-right:-4%;background:#fffdf8;color:#171816;border-radius:calc(var(--u)*2.4);padding:calc(var(--u)*1.8) calc(var(--u)*2.2);font:800 calc(var(--u)*8)/.95 'Bricolage Grotesque',sans-serif;box-shadow:0 0 0 1px #102a2322,calc(var(--u)*-1) calc(var(--u)*1) 0 #102a2333;transform:rotate(calc((var(--x) - 2)*5deg)) translateY(calc((var(--x) - 2)*(var(--x) - 2)*var(--u)*1))}
+.hand .r{color:#c8322b}
+/* quiz */
+.q{display:grid;gap:12px}
+.q button{min-height:64px;border:0;border-radius:20px;background:var(--gold);color:var(--forest);font-weight:800;font-size:24px;cursor:pointer}
+.q button.no{background:var(--l);color:var(--i)}.q button.yes{background:var(--sage)}
+#say{min-height:3em}
+/* personal */
+.me h2{font-size:calc(var(--u)*15.5);line-height:.9}
+.me .who{font:800 calc(var(--u)*7)/1 'Bricolage Grotesque',sans-serif}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*4.5) 16px;border-top:2px solid var(--i);padding-top:calc(var(--u)*4.5)}
+.facts b{display:block;font:800 calc(var(--u)*12)/.95 'Bricolage Grotesque',sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.facts span{display:block;font-size:max(13px,calc(var(--u)*3.5));line-height:1.3;margin-top:4px}
+.me img,.end img{width:calc(var(--u)*24)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:calc(var(--u)*1.9) 0;text-align:right;border-top:1px solid var(--l);font-size:max(14px,calc(var(--u)*4))}
+th:first-child{text-align:left;font-weight:400}thead th{border:0;font:800 calc(var(--u)*5.6)/1 'Bricolage Grotesque',sans-serif}
+td{font-weight:600}td.w{color:var(--gold)}
+@media(max-height:660px){.me img,.end img{display:none}.me .c,.end .c{gap:calc(var(--u)*3.2)}.facts{gap:calc(var(--u)*2.6) 16px}}
+/* controls */
+#bars{position:fixed;inset:calc(env(safe-area-inset-top) + 10px) 14px auto;display:flex;gap:4px;z-index:5;max-width:492px;margin:auto}
+#bars i{flex:1;height:4px;border-radius:9px;background:currentColor;opacity:.28}#bars i.on{opacity:1}
+nav{position:fixed;inset:auto 0 0;z-index:5;display:flex;justify-content:space-between;max-width:520px;margin:auto;padding:0 18px calc(env(safe-area-inset-bottom) + 18px);pointer-events:none}
+nav button{pointer-events:auto;width:52px;height:52px;border-radius:50%;border:0;background:var(--forest);color:var(--gold);cursor:pointer;display:grid;place-items:center;box-shadow:0 0 0 1.5px #f5a90066}
+nav button[disabled]{visibility:hidden}nav svg{width:22px}
+#close{position:fixed;top:calc(env(safe-area-inset-top) + 18px);right:max(8px,calc(50vw - 256px));z-index:5;width:44px;height:44px;display:grid;place-items:center}
+#close svg{width:22px}
+.go{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.go>*{min-height:50px;border:0;border-radius:20px;display:grid;place-items:center;font:800 17px 'Bricolage Grotesque',sans-serif;text-decoration:none;cursor:pointer;background:var(--gold);color:var(--forest)}
+.go a{background:#f5a90024;color:var(--gold)}
+.shot #close,.shot .go{display:none}
+:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
+.cream :focus-visible{outline-color:var(--forest)}
+.shot #bars,.shot nav{display:none}.shot .c{padding-bottom:calc(var(--u)*13)}
+@media(prefers-reduced-motion:no-preference){
+#deck{scroll-behavior:smooth}
+.on .c>*{animation:up .55s cubic-bezier(.2,.8,.2,1) backwards}
+.on .c>:nth-child(2){animation-delay:.12s}.on .c>:nth-child(3){animation-delay:.28s}.on .c>:nth-child(4){animation-delay:.42s}.on .c>:nth-child(5){animation-delay:.54s}
+.on .bar i{animation:grow .9s .4s cubic-bezier(.2,.8,.2,1) backwards;transform-origin:left}
+.on .ln{stroke-dasharray:1;animation:draw 1.8s .3s ease-out backwards}
+.on .hand span{animation:deal .5s calc(.3s + var(--x)*.12s) cubic-bezier(.2,.8,.2,1) backwards}
+@keyframes up{from{opacity:0;transform:translateY(26px)}}
+@keyframes grow{from{transform:scaleX(0)}}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes deal{from{opacity:0;transform:translate(80px,-160px) rotate(40deg)}}
+}
+</style></head><body>
+<div id="bars" aria-hidden="true"></div>
+<main id="deck" tabindex="0" aria-label="The Pot Wrapped, swipe to move between slides">
+
+<section class="gold" id="start"><div class="art"><svg viewBox="0 0 400 800" preserveAspectRatio="xMidYMax meet" style="width:100%;height:100%;overflow:visible">
+<circle cx="318" cy="150" r="190" fill="#ffc233"/><path d="M-1600 640C-700 420-160 640 0 560C90 470 210 500 400 590C700 700 1200 430 2000 620V1000H-1600Z" fill="#6c8a74"/><path d="M-1600 720C-800 560-200 760 0 640C140 540 270 560 400 660C700 780 1300 580 2000 700V1000H-1600Z" fill="#2c5a49"/><path d="M-1600 760C-600 700-200 800 0 730C120 650 300 650 400 730C700 800 1300 700 2000 770V1000H-1600Z" fill="#102a23"/><path d="M291 400h7v198h-7z" fill="#f6f0e4"/><path d="M298 402c34-14 50 22 88 4-10 26-8 40-2 62-34 16-54-18-86-2z" fill="#e5735c"/><path d="M298 402c14-6 26-4 38 0v62c-12-3-24-4-38 2z" fill="#cf5c46"/><ellipse cx="294" cy="599" rx="26" ry="6" fill="#0b1f1a"/>
+<ellipse cx="121" cy="660" rx="54" ry="10" fill="#0b1f1a" opacity=".5"/><circle cx="118" cy="612" r="48" fill="#fffdf8"/><path d="M150 576a48 48 0 1 1-70 66c36 10 74-16 70-66z" fill="#d9d3c4"/><g fill="#d3cdbd"><circle cx="98" cy="592" r="4"/><circle cx="114" cy="586" r="4"/><circle cx="106" cy="606" r="4"/><circle cx="122" cy="601" r="4"/><circle cx="90" cy="608" r="4"/><circle cx="98" cy="622" r="4"/><circle cx="114" cy="617" r="4"/></g></svg></div>
+<div class="c" style="justify-content:flex-start;padding-top:calc(var(--u)*17)"><h1 style="font-size:calc(var(--u)*19);line-height:.86">The Pot Wrapped 2026</h1><p style="font-weight:600;font-size:calc(var(--u)*5.6)">Ben, Rhys and Joe.<br>One season, on the record.</p></div></section>
+
+<section class="forest" id="season"><div class="c"><h2>This season you got through</h2><div class="n" data-n>234</div><h2>holes of golf</h2><p>That is 13 rounds since 12 September, 10 of them on a Saturday, and about 55 hours on the course. All three of you made 9 of them, and ten different guests filled the gaps.</p></div></section>
+
+<section class="cream" id="averages"><div class="c"><h2>After all that golf, Ben and Rhys are 0.01 shots apart</h2><div class="rows" id="avg"></div><p>Average nett score. Joe also leads both of you head to head: 6–4 over Ben and 5–3 over Rhys, with a tie against each.</p></div></section>
+
+<section class="coral" id="best-round"><div class="c"><h2>Round of the season: Rhys, 22 December</h2><div class="n" data-n>63</div><div class="card" id="sc"></div><p>Eight under nett, after opening with a double. Three nett eagles, five birdies, up $82.</p></div></section>
+
+<section class="deep" id="next-day"><div class="c"><h2>Then came 23 December</h2><div class="n" data-n style="color:var(--coral)">82</div><p style="font-size:calc(var(--u)*6);line-height:1.25">Nineteen shots worse in 24 hours. Rhys finished with three poker cards, seven fines and $80 less, almost exactly the winnings from the day before.</p></div></section>
+
+<section class="sage" id="holes"><div class="c"><h2>The hole you own, and the one that owns you</h2><div class="rows" id="hl"></div><p class="s">Total nett score to par on that hole across the season.</p></div></section>
+
+<section class="forest" id="guess"><div class="c"><h2>One of you has gone Lone Wolf 22 times and won once. Who?</h2><div class="q" id="q"><button id="g-ben">Ben</button><button id="g-rhys">Rhys</button><button id="g-joe">Joe</button></div><p id="say" role="status">Take a guess.</p></div></section>
+
+<section class="deep" id="lone-wolf"><div class="c"><svg viewBox="0 0 200 200" aria-hidden="true" style="width:calc(var(--u)*46);align-self:flex-end"><clipPath id="mo"><circle cx="100" cy="100" r="98"/></clipPath><g clip-path="url(#mo)"><circle cx="100" cy="100" r="98" fill="#f5a900"/><circle cx="58" cy="52" r="13" fill="#dd9700"/><circle cx="166" cy="116" r="9" fill="#dd9700"/><circle cx="92" cy="24" r="6" fill="#dd9700"/><path d="M4 206C16 160 34 132 58 108L38 70 76 86C88 80 96 72 104 62L140 24 150 32 128 66 156 48 153 61 126 98C118 126 126 166 146 206Z" fill="#0b1f1a"/></g></svg><h2>It was Ben. Admirable. Expensive.</h2><div class="rows" id="lw"></div><p class="s">Lone Wolf calls. A tied hole carries the stake on.</p></div></section>
+
+<section class="gold" id="duos"><div class="c"><h2>Joe and Rhys are the pair to fear</h2><div class="n" data-n data-s="%" style="font-size:calc(var(--u)*40)">82%</div><div class="rows" id="du"></div><p>Wolf partnerships, share of decided holes won. Yet when Joe is Wolf, the pick is Ben 13 times and Rhys only 6.</p></div></section>
+
+<section class="coral" id="skins"><div class="c"><h2>Joe finished with 69 skins</h2><div class="rows" id="sk"></div><p>The biggest single haul was Rhys’s: six skins on the 7th on 24 October, after five holes in a row carried over.</p></div></section>
+
+<section class="sage" id="poker"><div class="c"><h2>Ben won the poker 6 times out of 13</h2><div class="hand" id="hd"></div><p style="font-size:calc(var(--u)*5);line-height:1.3">This hand won it on 24 October: a pair of sevens. Rhys and Joe couldn’t manage a pair between them.</p><p>It helps that Ben one-putted 95 greens, 7.3 a round. Joe averaged 5.1 and Rhys 4.5.</p></div></section>
+
+<section class="cream" id="money"><div class="c" style="gap:calc(var(--u)*3.5)"><h2>Follow the money. It went to Joe.</h2><svg id="race" viewBox="0 0 400 335" role="img" aria-label="Running total by round. Joe finishes up $205, Ben down $52, Rhys down $88."></svg><p>Joe made $98 on 12 December alone. Guests left $65 behind, so thanks to them. Wolf, Skins and poker combined, on paper.</p></div></section>
+
+<section class="sage me" id="joe"><div class="c"><img src="/brand/the-pot-logo.png" alt="The Pot" style="filter:brightness(0) saturate(100%) invert(12%) sepia(18%) saturate(1600%) hue-rotate(112deg)"><div class="who">Joe, you are</div><h2>The Banker</h2><p>Best average, most skins, and the only one in front.</p><div class="facts"><div><b>+$205</b><span>for the season</span></div><div><b>74.7</b><span>average nett, lowest of the three</span></div><div><b>69</b><span>skins won</span></div><div><b>6–4</b><span>Lone Wolf, the only winning record</span></div><div><b>2</b><span>nett aces, on 10 October and 12 December</span></div><div><b>18</b><span>three-putts or worse. Nobody’s perfect</span></div></div></div></section>
+
+<section class="coral me" id="rhys"><div class="c"><img src="/brand/the-pot-logo.png" alt="The Pot" style="filter:brightness(0)"><div class="who">Rhys, you are</div><h2>The Roller&shy;coaster</h2><p>The best round and the worst round of the season are both yours.</p><div class="facts"><div><b>63</b><span>best round of the season</span></div><div><b>84</b><span>worst round of the season</span></div><div><b>−10</b><span>on the 9th, your favourite hole</span></div><div><b>+12</b><span>on the 3rd, which is not</span></div><div><b>2</b><span>nett on a par 5, the only albatross</span></div><div><b>−$88</b><span>for the season, after a +$82 day</span></div></div></div></section>
+
+<section class="gold me" id="ben"><div class="c"><img src="/brand/the-pot-logo.png" alt="The Pot" style="filter:brightness(0) saturate(100%) invert(12%) sepia(18%) saturate(1600%) hue-rotate(112deg)"><div class="who">Ben, you are</div><h2>The Card Shark</h2><p>Deadly with a putter. Less so when howling at the moon.</p><div class="facts"><div><b>6</b><span>poker wins, twice as many as anyone else</span></div><div><b>95</b><span>one-putts</span></div><div><b>+$128</b><span>from poker</span></div><div><b>−$180</b><span>from Wolf and Skins</span></div><div><b>1 in 22</b><span>Lone Wolf success</span></div><div><b>13</b><span>rounds out of 13. Never missed one</span></div></div></div></section>
+
+<section class="forest end" id="summary"><div class="c"><img src="/brand/the-pot-logo.png" alt="The Pot"><h2>2026, wrapped</h2><table id="t"><thead><tr><th></th><th>Ben</th><th>Rhys</th><th>Joe</th></tr></thead><tbody></tbody></table><div class="go"><button id="share">Share</button><a href="/">Open The Pot</a></div><p class="s">13 rounds with at least two of you, 12 September to 23 December. All scores are nett.</p></div></section>
+</main>
+<a id="close" href="/" aria-label="Close and open The Pot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></a>
+<nav><button id="prev" aria-label="Previous slide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l-8 8 8 8"/></svg></button><button id="next" aria-label="Next slide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4l8 8-8 8"/></svg></button></nav>
+<script>
+{
+const $=i=>document.getElementById(i),put=(i,a,f)=>$(i).innerHTML=a.map(f).join('');
+const row=([n,v,w,s])=>`<div class="row"><span class="name">${n}</span><b>${v}</b><div class="bar"><i style="--w:${w}%"></i></div>${s?`<small>${s}</small>`:''}</div>`;
+// The averages differ by less than a shot, so they are listed, not drawn as bars.
+put('avg',[['Joe','74.73'],['Rhys','75.45'],['Ben','75.46']],([n,v])=>`<div class="row" style="border-top:2px solid var(--l);padding-top:calc(var(--u)*3)"><span class="name">${n}</span><b style="font-size:calc(var(--u)*15);letter-spacing:-.04em">${v}</b></div>`);
+const par=[4,5,4,3,4,4,3,3,5,5,3,4,4,4,3,5,4,4],r63=[6,4,4,3,2,3,3,3,3,4,3,4,4,4,4,3,3,3];
+put('sc',r63,(v,i)=>`<span class="${v<=par[i]-2?'e':v<par[i]?'b':''}">${v}</span>`);
+put('hl',[['Ben','6th','−6','4th','+9'],['Rhys','9th','−10','3rd','+12'],['Joe','8th','−4','10th','+10']],([n,a,b,c,d])=>`<div style="border-top:2px solid var(--i);padding-top:calc(var(--u)*2.5)"><span class="name">${n}</span><div class="facts" style="border:0;padding-top:calc(var(--u)*1.5)"><div><b>${b}</b><span>on the ${a}</span></div><div><b>${d}</b><span>on the ${c}</span></div></div></div>`);
+put('lw',[['Ben',1,7,14],['Rhys',5,5,12],['Joe',6,8,4]],([n,w,t,l])=>`<div class="row"><span class="name">${n}</span><b>${w} from ${w+t+l}</b><div class="bar"><i style="--w:${w/22*100}%;--k:var(--gold)"></i><i style="--w:${t/22*100}%;--k:#6c8a74"></i><i style="--w:${l/22*100}%;--k:var(--coral)"></i></div><small>${w} won, ${t} tied, ${l} lost</small></div>`);
+put('du',[['Joe + Rhys','9–2',82],['Ben + Joe','12–5',71],['Ben + Rhys','16–10',62]],row);
+put('sk',[['Joe',69,100],['Rhys',51,74],['Ben',39,57]],row);
+put('hd',[['7','♠'],['7','♥','r'],['A','♥','r'],['K','♦','r'],['10','♥','r']],([a,b,c],i)=>`<span class="${c||''}" style="--x:${i}">${a}<br>${b}</span>`);
+$('t').tBodies[0].innerHTML=[['Rounds',13,11,11],['Average nett','75.46','75.45','74.73'],['Best round',72,63,69],['Birdies or better',52,43,51],['One-putts',95,50,56],['Skins',39,51,69],['Poker wins',6,2,3],['Lone Wolf wins',1,5,6],['Season total','−$52','−$88','+$205']].map(([k,...v])=>{const x=v.map(s=>+String(s).replace('−','-').replace(/[$+]/g,'')),m=/Average|Best/.test(k)?Math.min(...x):Math.max(...x);return`<tr><th>${k}</th>${v.map((s,i)=>`<td class="${x[i]===m?'w':''}">${s}</td>`).join('')}</tr>`}).join('');
+// money race: change per round, null = did not play
+const M={Joe:['#2f7d4f',10,65,-25,null,6,-8,4,6,98,-7,71,null,-15],Ben:['#b87a00',-42,-14,41,26,-4,-20,-32,28,-41,26,-32,-26,38],Rhys:['#c4472f',-10,-48,null,-18,-2,47,27,8,-48,null,-46,82,-80]};
+const X=i=>8+i*21.4,Y=v=>232-v*.88;let g=`<line x1="8" x2="286" y1="${Y(0)}" y2="${Y(0)}" stroke="#102a23" stroke-opacity=".35" stroke-dasharray="3 4"/><g font-family="Inter" font-size="13" fill="#102a23"><text x="8" y="332">12 Sep</text><text x="286" y="332" text-anchor="end">23 Dec</text></g>`;
+for(const[n,[c,...d]]of Object.entries(M)){let t=0;const p=[[X(0),Y(0)],...d.map((v,i)=>[X(i+1),Y(t+=v||0)])];g+=`<path class="ln" pathLength="1" d="M${p.map(a=>a.join(' ')).join('L')}" fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(13)}" cy="${Y(t)}" r="6" fill="${c}"/><text x="${X(13)+11}" y="${Y(t)+(n=='Ben'?-1:n=='Rhys'?11:5)}" font-family="Bricolage Grotesque" font-weight="800" font-size="16" fill="${c}">${n} ${t<0?'−':'+'}$${Math.abs(t)}</text>`}
+$('race').innerHTML=g;
+// moving between slides
+const deck=$('deck'),S=[...deck.children];let cur=-1;const quiet=matchMedia('(prefers-reduced-motion:reduce)').matches;
+$('bars').innerHTML=S.map(()=>'<i></i>').join('');
+const count=e=>{const to=parseInt(e.textContent),s=e.dataset.s||'',t0=performance.now();const f=t=>{const k=Math.min(1,(t-t0)/900);e.textContent=Math.round(to*(1-(1-k)**3))+s;if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)};
+const seen=new Set;
+const show=i=>{if(i===cur||!S[i])return;cur=i;S.forEach((s,k)=>s.classList.toggle('on',k===i));[...$('bars').children].forEach((b,k)=>b.classList.toggle('on',k<=i));$('close').style.color=$('bars').style.color=getComputedStyle(S[i]).color;$('prev').disabled=!i;$('next').disabled=i===S.length-1;if(!quiet&&!seen.has(i)){seen.add(i);S[i].querySelectorAll('[data-n]').forEach(count)}};
+const at=()=>Math.round(deck.scrollLeft/deck.clientWidth),go=i=>S[i]&&deck.scrollTo({left:i*deck.clientWidth});
+deck.addEventListener('scroll',()=>show(at()),{passive:true});
+$('next').onclick=()=>go(cur+1);$('prev').onclick=()=>go(cur-1);
+addEventListener('keydown',e=>{if(e.key==='ArrowRight'){e.preventDefault();go(cur+1)}if(e.key==='ArrowLeft'){e.preventDefault();go(cur-1)}});
+$('share').onclick=async()=>{const url=location.origin+'/wrapped/';try{if(navigator.share)await navigator.share({url});else{await navigator.clipboard.writeText(url);$('share').textContent='Link copied'}}catch(e){if(e.name!=='AbortError')$('share').textContent='Copy the address bar'}};
+const jump=()=>{const i=S.findIndex(s=>'#'+s.id===location.hash);deck.scrollTo({left:Math.max(0,i)*deck.clientWidth,behavior:'instant'});show(Math.max(0,i))};
+addEventListener('hashchange',jump);addEventListener('resize',()=>deck.scrollTo({left:cur*deck.clientWidth,behavior:'instant'}));jump();
+$('q').onclick=e=>{const b=e.target.closest('button');if(!b)return;const ok=b.id==='g-ben';b.className=ok?'yes':'no';$('say').textContent=ok?'Correct. Swipe on for the damage.':b.id==='g-joe'?'Not Joe. Joe has the best Lone Wolf record here.':'Close. Rhys also went alone 22 times, but won five.'};
+}
+</script></body></html>

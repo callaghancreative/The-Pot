@@ -1823,3 +1823,30 @@
     display: none;
   }
 }
+
+/* Season recap link on the home screen. */
+.n-wrapped {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--danger);
+  color: #1C0D08;
+  text-decoration: none;
+}
+
+.n-wrapped strong {
+  font-family: var(--heading);
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.n-wrapped:active {
+  opacity: 0.85;
+}
+
+.n-wrapped:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}

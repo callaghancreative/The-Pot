@@ -8,6 +8,7 @@ import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-600.css'
 import '@fontsource/bricolage-grotesque/latin-700.css'
 import { supabase } from './lib/supabase'
+import { showsWrapped } from './lib/wrapped'
 import { describeHoleSaveError } from './lib/saves'
 import { noteNavigation, swipeHandlers, usePresence } from './lib/motion'
 import { haptic } from './lib/haptics'
@@ -6968,6 +6969,13 @@ function formatMoney(value) {
           <br />
           Keep the games running and the group honest.
         </Body>
+
+        {showsWrapped(userProfile?.display_name) && (
+          <a className="n-wrapped" href="/wrapped/">
+            <strong>The Pot Wrapped 2026</strong>
+            <span>Your season is in. Have a look.</span>
+          </a>
+        )}
 
         <div className="n-stack n-stack--md home-actions">
           <Button title="Create Round" onClick={openCreateRound} />
