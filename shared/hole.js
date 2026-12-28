@@ -279,7 +279,7 @@ export function savedHoleInputs(round, results, hole) {
 // poker deck and the matchplay state all depend on earlier holes, so every
 // later hole is rebuilt in order from its saved inputs. Returns one write per
 // hole from the edited one to the last one played, plus the final result rows.
-export function replayFromHole({ round, results, sequence, editIndex, playedCount, inputs }) {
+export function replayFromHole({ round, results, sequence, editIndex, playedCount, inputs, applyNettPokerFlags = true }) {
   const byHole = rows => {
     const map = new Map()
     ;(rows || []).forEach(row => {
@@ -299,7 +299,7 @@ export function replayFromHole({ round, results, sequence, editIndex, playedCoun
   for (let i = editIndex; i < playedCount; i++) {
     const hole = Number(sequence[i])
     const holeInputs = i === editIndex ? inputs : savedHoleInputs(round, results, hole)
-    const write = buildHoleWrite({ round, hole, prior: { ...acc }, ...holeInputs })
+    const write = buildHoleWrite({ round, hole, prior: { ...acc }, applyNettPokerFlags, ...holeInputs })
     if (write.error) return { error: `Hole ${hole}: ${write.error}` }
     writes.push({ hole, write })
     if (write.wolfRow) acc.wolf.push(write.wolfRow)

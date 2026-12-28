@@ -129,3 +129,14 @@ test('matchplay carries the lead past hole 18 when the round starts on hole 10',
   assert.equal(matchplay.at(-1).decided, true)
   assert.equal(summariseMatchplay(r, matchplay).statusText, 'Win lunch · 10&8')
 })
+
+test('correcting a hole in a gross event keeps nett cards and wipes out of every hole', async () => {
+  const { replayFromHole } = await import('./hole.js')
+  const r = round([{ game_type: 'poker', settings: {} }])
+  const scores = [1, 2].flatMap(hole => players.map((p, i) => ({ player_id: p.id, hole, score: [2, 3, 4, 7][i], par: 4 })))
+  const inputs = { holeScores: { p1: '2', p2: '3', p3: '4', p4: '7' }, holePar: 4, pokerSelections: { p3: { onePutt: true } } }
+  const replay = applyNettPokerFlags => replayFromHole({ round: r, results: { scores }, sequence: [1, 2], editIndex: 0, playedCount: 2, inputs, applyNettPokerFlags })
+  const events = out => out.writes.map(({ write }) => write.pokerRows.map(row => row.achievements.events))
+  assert.deepEqual(events(replay(false)), [[[], [], ['one_putt'], []], [[], [], [], []]])
+  assert.deepEqual(events(replay(true))[1], [['nett_eagle'], ['nett_birdie'], [], ['wipe']])
+})

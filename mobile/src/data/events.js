@@ -3,7 +3,7 @@ import { AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { ensureAnonymousUser } from './rounds'
 import { writeHoleRows } from './host'
-import { buildHoleWrite, pairingOrders } from '../../../shared/hole.js'
+import { pairingOrders, replayFromHole } from '../../../shared/hole.js'
 import { makeEventCode, makeRandomWolfOrder, makeRoundCode } from '../../../shared/scoring.js'
 import { reportError } from '../lib/monitor'
 import { withFreshLogin } from '../../../shared/freshLogin.js'
@@ -217,28 +217,38 @@ export async function saveEventHole({ event, group, side, hole, par, scores, wol
   if (side?.round && side.round.games.length) {
     const sideRound = side.round
     const holeScores = {}
+    const savedScores = []
     scoreRows.forEach(({ player, score }) => {
       const rp = roundPlayerFor(player, sideRound)
-      if (rp) holeScores[rp.id] = String(score)
+      if (!rp) return
+      holeScores[rp.id] = String(score)
+      ;(event.scores || []).filter(row => row.event_player_id === player.id).forEach(row => {
+        savedScores.push({ player_id: rp.id, hole: Number(row.hole_number), score: row.score, par: holePar(event, row.hole_number) })
+      })
     })
-    // Only holes before this one count for carryovers and the poker deck.
-    const before = rows => rows.filter(r => Number(r.hole) < Number(hole))
-    const write = buildHoleWrite({
+    const sequence = [...new Set([...savedScores.map(row => row.hole), Number(hole)])].sort((a, b) => a - b)
+
+    // Correcting an earlier hole re-scores the saved holes after it too,
+    // because Wolf stakes, Skins carryovers and the poker deal follow on.
+    const replay = replayFromHole({
       round: sideRound,
-      hole,
-      holeScores,
-      holePar: par,
-      wolfPlayerId,
-      partnerPlayerId,
-      pokerSelections,
-      prior: { wolf: before(side.results.wolf), skins: before(side.results.skins), poker: before(side.results.poker), matchplay: [] },
+      results: { ...side.results, scores: savedScores },
+      sequence,
+      editIndex: sequence.indexOf(Number(hole)),
+      playedCount: sequence.length,
+      inputs: { holeScores, holePar: par, wolfPlayerId, partnerPlayerId, pokerSelections },
       applyNettPokerFlags: event.scoring_basis === 'nett'
     })
-    if (write.error) throw new Error(write.error)
+    if (replay.error) throw new Error(replay.error)
 
     // Upserted, so a retried or repeated save of this hole can't hit a duplicate error.
     const types = new Set(sideRound.games.map(game => game.game_type))
-    for (const [type, table, rows] of [['wolf', 'wolf_results', write.wolfRow], ['skins', 'skins_results', write.skinsRow], ['poker', 'poker_results', write.pokerRows]]) {
+    const rowsFor = pick => replay.writes.flatMap(({ write }) => pick(write) || [])
+    for (const [type, table, rows] of [
+      ['wolf', 'wolf_results', rowsFor(write => write.wolfRow).filter(row => row.wolf_player_id)],
+      ['skins', 'skins_results', rowsFor(write => write.skinsRow)],
+      ['poker', 'poker_results', rowsFor(write => write.pokerRows)]
+    ]) {
       if (!types.has(type)) continue
       writes.push(writeHoleRows(table, sideRound.id, hole, rows))
     }

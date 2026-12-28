@@ -12,8 +12,8 @@ import { buildRoundView } from '../../../lib/roundView'
 import { OfflineBanner, describeSaveError, useOnline, useRetryWhenOnline } from '../../../lib/network'
 import { haptic } from '../../../lib/haptics'
 import { colors, fonts, minTouch, radius, space } from '../../../lib/theme'
-import { getScheduledWolf, makePokerSelections } from '../../../../../shared/scoring.js'
-import { togglePokerFlag } from '../../../../../shared/hole.js'
+import { getScheduledWolf } from '../../../../../shared/scoring.js'
+import { savedHoleInputs, togglePokerFlag } from '../../../../../shared/hole.js'
 import { reportError } from '../../../lib/monitor'
 
 const POKER_FLAGS = [
@@ -76,11 +76,13 @@ export default function EventScoring() {
     if (!event || !myGroup || hole == null) return
     setPar(holePar(event, hole))
     setScores(savedEventScores(event, myGroup, hole))
-    setPartnerId('')
     scrollRef.current?.scrollTo({ y: 0, animated: false })
     if (side?.round) {
-      setWolfId(getScheduledWolf(side.round, hole - 1, side.results.wolf)?.id || '')
-      setPoker(makePokerSelections(side.round.players))
+      // A hole that is already saved opens with everything entered for it.
+      const saved = savedHoleInputs(side.round, side.results, hole)
+      setWolfId(saved.wolfPlayerId || getScheduledWolf(side.round, hole - 1, side.results.wolf)?.id || '')
+      setPartnerId(saved.partnerPlayerId)
+      setPoker(saved.pokerSelections)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hole, myGroup?.id, side?.round?.id])
