@@ -86,12 +86,13 @@ export function scoreMatchplay(teams, holes) {
   return { team: '', text: 'Match halved — split lunch' }
 }
 
-export function countPoker(names, holes) {
+// Events scored on gross give no cards or fines for the score itself.
+export function countPoker(names, holes, { nett = true } = {}) {
   const cards = zeroes(names)
   const fines = zeroes(names)
   for (const { scores, par, putts } of holes) {
     names.forEach(name => {
-      const under = par - scores[name]
+      const under = nett ? par - scores[name] : 0
       cards[name] += under >= 3 ? 3 : under === 2 ? 2 : under === 1 ? 1 : 0
       if (under <= -2) fines[name] += 1
       cards[name] += { '1-putt': 1, 'Chip-in': 2 }[putts[name]] || 0

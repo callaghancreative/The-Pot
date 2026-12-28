@@ -11,7 +11,9 @@ export const SCENARIOS = [
   { name: 'four players, every game', players: 4, start: 1, wolf: true, skins: { carryovers: true }, poker: 'At the end', matchplay: true },
   { name: 'three players, hole 10 start, fixing an old hole', players: 3, start: 10, wolf: true, skins: { carryovers: false }, poker: 'As you go', edit: 7 },
   { name: 'four players, hole 10 start, team skins and matchplay', players: 4, start: 10, wolf: true, skins: { carryovers: true, team: true }, matchplay: true },
-  { name: 'two players, skins and poker', players: 2, start: 1, skins: { carryovers: true }, poker: 'As you go' }
+  { name: 'two players, skins and poker', players: 2, start: 1, skins: { carryovers: true }, poker: 'As you go' },
+  { name: 'nett event with every side game, correcting hole 1', event: true, basis: 'nett' },
+  { name: 'gross event with every side game, correcting hole 1', event: true, basis: 'gross' }
 ]
 
 export function seededRandom(text) {
@@ -226,4 +228,135 @@ export async function playRound({ page, app, scenario, random, problems }) {
   }
 
   return { holes }
+}
+
+// A multi-group event: the organiser enters their own group, plays 18 holes
+// with every side game, and corrects the first hole along the way.
+export async function playEvent({ page, app, scenario, random, problems }) {
+  const names = NAMES
+  const web = app === 'web'
+  const pick = list => list[Math.floor(random() * list.length)]
+  const button = name => page.getByRole('button', { name, exact: true })
+  const check = (what, shown, expected) => {
+    if (JSON.stringify(shown) !== JSON.stringify(expected)) {
+      problems.push(`${what}: the app shows ${JSON.stringify(shown)}, the rules say ${JSON.stringify(expected)}`)
+    }
+  }
+  const text = async () => (await page.locator('body').innerText()).replace(/\s+/g, ' ')
+  const step = async (label, times) => {
+    const plus = times > 0
+    const control = web
+      ? button(`${plus ? 'Increase' : 'Decrease'} ${label}`)
+      : page.getByRole('slider', { name: label, exact: true }).getByText(plus ? '+' : '−', { exact: true })
+    for (let i = 0; i < Math.abs(times); i++) await control.click()
+  }
+  const wolfPills = title => web
+    ? page.locator('.n-card-label', { hasText: title }).locator('xpath=following-sibling::*[1]')
+    : page.getByRole('radiogroup', { name: title === 'Partner' ? 'Wolf partner' : title, exact: true })
+  const flag = (name, putt) => page.getByLabel(new RegExp(`^${name} ${putt}`)).first()
+  const onHole = number => page.getByText(`Hole ${number}`, { exact: true }).first().waitFor()
+
+  await page.getByText('Continue Without Login', { exact: true }).click()
+  await page.getByText('Create Event', { exact: true }).first().click()
+  await page.locator('input').first().fill('Test Cup')
+  if (scenario.basis === 'gross') await page.getByText('Gross', { exact: true }).first().click()
+  await page.getByText('Create Event', { exact: true }).last().click()
+  if (web) await button('Open Event Lobby').click()
+  await button('Enter My Group').click()
+  for (const [i, name] of names.entries()) await page.getByPlaceholder(new RegExp(`(Golfer|Player) ${i + 1}$`)).fill(name)
+  for (const game of ['Wolf', 'Skins', '3-Putt Poker']) await page.getByText(game, { exact: true }).last().click()
+  await button(web ? 'Enter Group' : 'Enter My Group').click()
+  await button(web ? 'Start Scoring' : 'Score My Group').click()
+
+  const holes = []
+  const cardsInPot = async () => {
+    await button('Group Pot').click()
+    await page.waitForTimeout(400)
+    const shown = await text()
+    await (web ? page.getByRole('button', { name: /close|done/i }).last() : button('Done')).click()
+    await page.waitForTimeout(400)
+    return shown.slice(shown.lastIndexOf(web ? 'Wolf Standings' : 'Live Pot'))
+  }
+  const checkPot = async when => {
+    const shown = await cardsInPot()
+    const wolf = scoreWolf(names, holes, { birdie: 2, eagle: 3 })
+    const { skins, units } = scoreSkins(names, holes, { carryovers: true })
+    const poker = countPoker(names, holes, { nett: scenario.basis === 'nett' })
+    names.forEach(name => {
+      if (web) {
+        const points = shown.match(new RegExp(`Wolf Standings.*?${name} ([+-]?[\\d.]+)`))
+        check(`${name}'s Wolf points ${when}`, points && Number(points[1]), wolf[name])
+        const won = shown.match(new RegExp(`Skins Standings.*?${name} (\\d+) skins?`))
+        check(`${name}'s skins ${when}`, won && Number(won[1]), skins[name])
+        const fines = shown.match(new RegExp(`Live hands.*?${name} [^·]*· (\\d+) fines?`))
+        check(`${name}'s fines ${when}`, fines && Number(fines[1]), poker.fines[name])
+      } else {
+        const line = shown.match(new RegExp(`${name} Wolf ([+-]?\\$[\\d.]+) · Skins ([+-]?\\$[\\d.]+)`))
+        check(`${name}'s pot ${when}`, line && [line[1], line[2]], [money(wolf[name]), money(units[name])])
+        const fines = shown.match(new RegExp(`${name} [^·]*· (\\d+) fines?`))
+        check(`${name}'s fines ${when}`, fines && Number(fines[1]), poker.fines[name])
+      }
+    })
+    return shown
+  }
+
+  for (let number = 1; number <= 18; number++) {
+    await onHole(number)
+    await page.waitForTimeout(300)
+    if (!(await button('Next hole').isDisabled()) && (await button('Next hole').getAttribute('aria-disabled')) !== 'true') {
+      problems.push(`Hole ${number} can be skipped without a score`)
+    }
+    // Hole 1 always has a partner and putts, so correcting it has something to lose.
+    const hole = { par: pick([3, 4, 5]), scores: {}, putts: {}, partner: number === 1 ? 1 : pick([null, 1, 2, 3]) }
+    await step('Par', hole.par - 4)
+    hole.wolf = names[(number * 3) % 4]
+    await wolfPills('Wolf this hole').getByText(hole.wolf, { exact: true }).click()
+    hole.partner = hole.partner && names.filter(name => name !== hole.wolf)[hole.partner - 1]
+    await wolfPills('Partner').getByText(hole.partner || 'Lone Wolf', { exact: true }).click()
+    for (const name of names) {
+      hole.scores[name] = Math.max(1, hole.par + pick([-2, -1, 0, 0, 0, 1, 2]))
+      await step(`${name} score`, hole.scores[name] - hole.par)
+      hole.putts[name] = number === 1 ? ['1-putt', '3-putt', 'Chip-in', '4-putt'][names.indexOf(name)] : pick([null, null, '1-putt', '3-putt'])
+      if (hole.putts[name]) await flag(name, hole.putts[name]).click()
+    }
+    holes.push(hole)
+    await button(number === 18 ? (web ? 'Finish Round' : 'Save & Finish') : `${web ? 'Lock' : 'Save'} Hole ${number}`).click()
+
+    if (number === 5) {
+      await onHole(6)
+      const before = await checkPot('after five holes')
+      const goBack = async () => {
+        for (let back = 5; back >= 1; back--) {
+          await button('Previous hole').click()
+          await onHole(back)
+          await page.waitForTimeout(300)
+        }
+      }
+      // Saving a hole again without changing anything must change nothing.
+      await goBack()
+      await button('Save Hole 1').click()
+      await onHole(6)
+      check('The pot after saving hole 1 again unchanged', await cardsInPot(), before)
+      await goBack()
+      holes[0].scores[names[1]] += 1
+      await step(`${names[1]} score`, 1)
+      await button('Save Hole 1').click()
+      await onHole(6)
+      await checkPot('after correcting hole 1')
+    }
+    if (number === 17) {
+      await onHole(18)
+      await checkPot('after 17 holes')
+    }
+  }
+
+  // The event table.
+  const parSoFar = holes.reduce((total, hole) => total + hole.par, 0)
+  await page.waitForTimeout(1000)
+  const table = await text()
+  names.forEach(name => {
+    const over = holes.reduce((total, hole) => total + hole.scores[name], 0) - parSoFar
+    const shown = over === 0 ? 'E' : over > 0 ? `+${over}` : String(over)
+    if (!new RegExp(`${name}.*? ${shown.replace('+', '\\+')}(?= |$)`).test(table)) problems.push(`The event table does not show ${name} on ${shown}: ${table.slice(0, 400)}`)
+  })
 }
