@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { SCENARIOS, playRound, seededRandom } from './play.js'
+import { SCENARIOS, playEvent, playRound, seededRandom } from './play.js'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
 const args = process.argv.slice(2)
@@ -61,7 +61,7 @@ const results = await Promise.all(SCENARIOS.map(async (scenario, index) => {
   page.on('console', message => message.type() === 'error' && problems.push(`Error logged: ${message.text()}`))
   try {
     await page.goto(origin)
-    await playRound({ page, app, scenario, random: seededRandom(`${seed}/${index}`), problems })
+    await (scenario.event ? playEvent : playRound)({ page, app, scenario, random: seededRandom(`${seed}/${index}`), problems })
   } catch (error) {
     problems.push(`Stopped: ${error.message.split('\n').slice(0, 4).join(' ')}`)
   }

@@ -1459,7 +1459,8 @@ function savedHoleInputs(round, results, hole) {
 }
 
 // The rows saveHole() would write for one hole, given the holes before it.
-function buildHoleWrite({ round, hole, holeScores, holePar, wolfPlayerId, partnerPlayerId, pokerSelections, prior }) {
+// Events scored on gross don't award nett birdie/eagle cards or wipes.
+function buildHoleWrite({ round, hole, holeScores, holePar, wolfPlayerId, partnerPlayerId, pokerSelections, prior, applyNettPokerFlags = true }) {
   const hasGame = type => round.games.some(game => game.game_type === type)
   const par = Number(holePar) || 4
   const otherHoles = rows => (rows || []).filter(row => Number(row.hole) !== Number(hole))
@@ -1543,7 +1544,7 @@ function buildHoleWrite({ round, hole, holeScores, holePar, wolfPlayerId, partne
     const pokerPlayers = round.players.map(player => {
       const selection = {
         ...(pokerSelections?.[player.id] || makeEmptyPokerSelection()),
-        ...nettPokerFlagsFromScore(scoreByPlayerId[player.id], par)
+        ...(applyNettPokerFlags ? nettPokerFlagsFromScore(scoreByPlayerId[player.id], par) : {})
       }
       return { player, ...calculatePokerSelection(selection) }
     })
@@ -1582,7 +1583,7 @@ function buildHoleWrite({ round, hole, holeScores, holePar, wolfPlayerId, partne
 
 // Re-scores the round from an edited hole to the last one played. Returns one
 // write per hole and the full result rows afterwards.
-function replayFromHole({ round, results, sequence, editIndex, playedCount, inputs }) {
+function replayFromHole({ round, results, sequence, editIndex, playedCount, inputs, applyNettPokerFlags = true }) {
   const byHole = rows => {
     const map = new Map()
     ;(rows || []).forEach(row => {
@@ -1607,7 +1608,7 @@ function replayFromHole({ round, results, sequence, editIndex, playedCount, inpu
   for (let i = editIndex; i < playedCount; i++) {
     const hole = Number(sequence[i])
     const holeInputs = i === editIndex ? inputs : savedHoleInputs(round, results, hole)
-    const write = buildHoleWrite({ round, hole, prior: { ...acc }, ...holeInputs })
+    const write = buildHoleWrite({ round, hole, prior: { ...acc }, applyNettPokerFlags, ...holeInputs })
     if (write.error) return { error: `Hole ${hole}: ${write.error}` }
     writes.push({ hole, write })
     if (write.wolfRow) acc.wolf.push(write.wolfRow)
@@ -3301,9 +3302,16 @@ function App() {
         sideRound.wolfResults || eventWolfResults
       )
 
-      setEventWolfPlayerId(scheduledWolf?.id || '')
-      setEventWolfPartnerId('')
-      setEventPokerSelections(makePokerSelections(sideRound.players || []))
+      // A hole that is already saved opens with everything entered for it.
+      const saved = savedHoleInputs(
+        sideRound,
+        { wolf: sideRound.wolfResults, poker: sideRound.pokerResults },
+        safeHole
+      )
+
+      setEventWolfPlayerId(saved.wolfPlayerId || scheduledWolf?.id || '')
+      setEventWolfPartnerId(saved.partnerPlayerId)
+      setEventPokerSelections(saved.pokerSelections)
     }
   }
 
@@ -3390,204 +3398,6 @@ function App() {
 
   function getEventSideGame(gameType) {
     return eventSideRound?.games?.find(game => game.game_type === gameType) || null
-  }
-
-  function getEventSideRoundScore(roundPlayerId, scoreRows, playerMap) {
-    const eventPlayerId = [...playerMap.entries()].find(
-      ([, roundPlayer]) => roundPlayer.id === roundPlayerId
-    )?.[0]
-
-    return scoreRows.find(row => row.player.id === eventPlayerId)?.score ?? null
-  }
-
-  function getEventWolfOutcome(scoreRows, playerMap, par) {
-    if (!eventSideRound || !eventWolfPlayerId) return null
-
-    const wolf = eventSideRound.players.find(player => player.id === eventWolfPlayerId)
-    if (!wolf) return null
-
-    const partner = eventWolfPartnerId
-      ? eventSideRound.players.find(player => player.id === eventWolfPartnerId)
-      : null
-
-    const wolfSideIds = [wolf.id, ...(partner ? [partner.id] : [])]
-    const opponents = eventSideRound.players.filter(player => !wolfSideIds.includes(player.id))
-
-    const wolfSideScores = wolfSideIds
-      .map(id => getEventSideRoundScore(id, scoreRows, playerMap))
-      .filter(value => Number.isFinite(value))
-
-    const opponentScores = opponents
-      .map(player => getEventSideRoundScore(player.id, scoreRows, playerMap))
-      .filter(value => Number.isFinite(value))
-
-    if (!wolfSideScores.length || !opponentScores.length) return null
-
-    const wolfBest = Math.min(...wolfSideScores)
-    const opponentBest = Math.min(...opponentScores)
-
-    let result = 'tie'
-    let winningBest = null
-
-    if (wolfBest < opponentBest) {
-      result = 'win'
-      winningBest = wolfBest
-    } else if (wolfBest > opponentBest) {
-      result = 'loss'
-      winningBest = opponentBest
-    }
-
-    let scoreType = 'normal'
-    if (winningBest != null && winningBest <= par - 2) {
-      scoreType = 'eagle'
-    } else if (winningBest != null && winningBest === par - 1) {
-      scoreType = 'birdie'
-    }
-
-    const settings = getEventSideGame('wolf')?.settings || {}
-    const multiplier =
-      result === 'tie'
-        ? 1
-        : scoreType === 'eagle'
-          ? Number(settings.eagleMultiplier || 3)
-          : scoreType === 'birdie'
-            ? Number(settings.birdieMultiplier || 2)
-            : 1
-
-    let stake = 1
-    for (let index = eventWolfResults.length - 1; index >= 0; index -= 1) {
-      if (eventWolfResults[index].result === 'tie') {
-        stake += 1
-      } else {
-        break
-      }
-    }
-
-    return {
-      round_id: eventSideRound.id,
-      hole: eventCurrentHole,
-      wolf_player_id: wolf.id,
-      partner_player_id: partner?.id || null,
-      result,
-      stake,
-      score_type: scoreType,
-      multiplier
-    }
-  }
-
-  function getEventSkinsOutcome(scoreRows, playerMap) {
-    if (!eventSideRound) return null
-
-    const settings = getSkinsSettings(eventSideRound)
-    const currentSkinValue = getCurrentSkinsValue(eventSideRound, eventSkinsResults)
-
-    if (settings.mode === 'team') {
-      const teams = getSkinsTeams(eventSideRound)
-      if (teams.length !== 2) return null
-
-      const teamBest = team => Math.min(
-        ...team.players
-          .map(player => getEventSideRoundScore(player.id, scoreRows, playerMap))
-          .filter(value => Number.isFinite(value))
-      )
-
-      const firstBest = teamBest(teams[0])
-      const secondBest = teamBest(teams[1])
-
-      if (!Number.isFinite(firstBest) || !Number.isFinite(secondBest)) return null
-
-      const winnerTeam =
-        firstBest === secondBest
-          ? null
-          : firstBest < secondBest
-            ? teams[0].id
-            : teams[1].id
-
-      return {
-        round_id: eventSideRound.id,
-        hole: eventCurrentHole,
-        winner_player_id: null,
-        winner_team: winnerTeam,
-        skins_won: winnerTeam
-          ? settings.carryovers
-            ? currentSkinValue
-            : 1
-          : 0
-      }
-    }
-
-    const scoredPlayers = eventSideRound.players
-      .map(player => ({
-        player,
-        score: getEventSideRoundScore(player.id, scoreRows, playerMap)
-      }))
-      .filter(item => Number.isFinite(item.score))
-
-    if (!scoredPlayers.length) return null
-
-    const lowScore = Math.min(...scoredPlayers.map(item => item.score))
-    const winners = scoredPlayers.filter(item => item.score === lowScore)
-    const winnerPlayerId = winners.length === 1 ? winners[0].player.id : null
-
-    return {
-      round_id: eventSideRound.id,
-      hole: eventCurrentHole,
-      winner_player_id: winnerPlayerId,
-      winner_team: null,
-      skins_won: winnerPlayerId
-        ? settings.carryovers
-          ? currentSkinValue
-          : 1
-        : 0
-    }
-  }
-
-  function getEventPokerRows(scoreRows, playerMap, par) {
-    if (!eventSideRound) return []
-
-    const previousResults = eventPokerResults.filter(
-      result => Number(result.hole) !== Number(eventCurrentHole)
-    )
-
-    const cardsAlreadyDealt = previousResults.reduce(
-      (total, result) => total + Number(result.cards_earned || 0),
-      0
-    )
-
-    const playerRows = eventSideRound.players.map(player => {
-      const selection = {
-        ...(eventPokerSelections[player.id] || makeEmptyPokerSelection())
-      }
-
-      const score = getEventSideRoundScore(player.id, scoreRows, playerMap)
-
-      if (joinedEvent?.scoring_basis === 'nett' && Number.isFinite(score)) {
-        selection.nettBirdie = score === par - 1
-        selection.nettEagle = score === par - 2
-        selection.nettAlbatross = score <= par - 3
-        selection.wipe = score >= par + 2
-      }
-
-      return { player, ...calculatePokerSelection(selection) }
-    })
-
-    const { hands } = dealPokerCards(
-      `${eventSideRound.id}-${eventSideRound.round_code}`,
-      cardsAlreadyDealt,
-      playerRows.map(row => row.cards)
-    )
-
-    return playerRows.map(({ player, cards, fines, achievements }, index) => ({
-      round_id: eventSideRound.id,
-      player_id: player.id,
-      hole: eventCurrentHole,
-      cards_earned: cards,
-      fines,
-      achievements: {
-        events: achievements,
-        cards: hands[index]
-      }
-    }))
   }
 
   function getEventPotPositions() {
@@ -3814,42 +3624,60 @@ function App() {
       if (eventSideRound) {
         const playerMap = makeEventRoundPlayerNameMap(joinedEventGroup, eventSideRound)
 
-        // Each side game is upserted on its unique key, so re-saving a hole
-        // (a retry after lost signal, a double tap, or an edit) replaces the
-        // hole's rows instead of hitting a duplicate error. A hole with no
-        // result for a game has any older row cleared.
-        const writeSideGame = async (table, rows, onConflict) => {
-          if (!rows.length) {
-            const { error } = await supabase
-              .from(table)
-              .delete()
-              .eq('round_id', eventSideRound.id)
-              .eq('hole', eventCurrentHole)
+        const parByHole = new Map(
+          (joinedEvent.holes || []).map(hole => [Number(hole.hole_number), Number(hole.par)])
+        )
+        const savedScores = (joinedEvent.scores || [])
+          .filter(row => playerMap.has(row.event_player_id))
+          .map(row => ({
+            player_id: playerMap.get(row.event_player_id).id,
+            hole: Number(row.hole_number),
+            score: row.score,
+            par: parByHole.get(Number(row.hole_number)) || 4
+          }))
+        const sequence = [...new Set([...savedScores.map(row => row.hole), eventCurrentHole])]
+          .sort((a, b) => a - b)
 
-            if (error) throw error
-            return
-          }
+        // Correcting an earlier hole re-scores the saved holes after it too,
+        // because Wolf stakes, Skins carryovers and the poker deal follow on.
+        const replay = replayFromHole({
+          round: eventSideRound,
+          results: {
+            scores: savedScores,
+            wolf: eventSideRound.wolfResults,
+            skins: eventSideRound.skinsResults,
+            poker: eventSideRound.pokerResults
+          },
+          sequence,
+          editIndex: sequence.indexOf(eventCurrentHole),
+          playedCount: sequence.length,
+          inputs: {
+            holeScores: Object.fromEntries(
+              scoreRows
+                .filter(({ player }) => playerMap.has(player.id))
+                .map(({ player, score }) => [playerMap.get(player.id).id, String(score)])
+            ),
+            holePar: Number(eventHolePar),
+            wolfPlayerId: eventWolfPlayerId,
+            partnerPlayerId: eventWolfPartnerId,
+            pokerSelections: eventPokerSelections
+          },
+          applyNettPokerFlags: joinedEvent.scoring_basis === 'nett'
+        })
+        if (replay.error) throw new Error(replay.error)
 
-          const { error } = await supabase
-            .from(table)
-            .upsert(rows, { onConflict })
-
+        // Upserted on each table's unique key, so re-saving a hole (a retry
+        // after lost signal, a double tap, or an edit) replaces its rows
+        // instead of hitting a duplicate error.
+        const writes = replay.writes.map(({ write }) => write)
+        for (const [table, rows, onConflict] of [
+          ['wolf_results', writes.map(write => write.wolfRow).filter(row => row?.wolf_player_id), 'round_id,hole'],
+          ['skins_results', writes.map(write => write.skinsRow).filter(Boolean), 'round_id,hole'],
+          ['poker_results', writes.flatMap(write => write.pokerRows), 'round_id,player_id,hole']
+        ]) {
+          if (!rows.length) continue
+          const { error } = await supabase.from(table).upsert(rows, { onConflict })
           if (error) throw error
-        }
-
-        if (getEventSideGame('wolf')) {
-          const wolfRow = getEventWolfOutcome(scoreRows, playerMap, Number(eventHolePar))
-          await writeSideGame('wolf_results', wolfRow ? [wolfRow] : [], 'round_id,hole')
-        }
-
-        if (getEventSideGame('skins')) {
-          const skinsRow = getEventSkinsOutcome(scoreRows, playerMap)
-          await writeSideGame('skins_results', skinsRow ? [skinsRow] : [], 'round_id,hole')
-        }
-
-        if (getEventSideGame('poker')) {
-          const pokerRows = getEventPokerRows(scoreRows, playerMap, Number(eventHolePar))
-          await writeSideGame('poker_results', pokerRows, 'round_id,player_id,hole')
         }
       }
 
@@ -7223,6 +7051,7 @@ function formatMoney(value) {
   }
 
   if (screen === 'join-event') {
+    const isOrganiser = Boolean(authUser?.id && joinedEvent?.organiser_user_id === authUser.id)
     const dollars = value => `$${(Number(value) || 0).toFixed(2)}`
     const entryName = index => eventEntryPlayerNames[index]?.trim() || `Golfer ${index + 1}`
     const eventPairings = [
@@ -7235,7 +7064,7 @@ function formatMoney(value) {
     }))
 
     return (
-      <Screen onBack={leaveEvent}>
+      <Screen onBack={isOrganiser ? () => setScreen('event-lobby') : leaveEvent}>
         <Eyebrow>JOIN EVENT</Eyebrow>
         <Heading>Enter your group.</Heading>
         <Body muted>Enter the event code, then add the golfers you are scoring.</Body>
@@ -7395,6 +7224,16 @@ function formatMoney(value) {
           {enteredGroupCount} group{enteredGroupCount === 1 ? '' : 's'} entered · {joinedEvent.scoring_basis === 'nett' ? 'Nett' : 'Gross'} scoring
         </Body>
 
+        {!joinedEventGroup && (
+          <Button
+            title="Enter My Group"
+            onClick={() => {
+              setError('')
+              setEventJoinCode(joinedEvent.event_code)
+              setScreen('join-event')
+            }}
+          />
+        )}
         {joinedEventGroup && (
           <Card className="n-card--highlight">
             <Eyebrow>YOUR GROUP</Eyebrow>
@@ -7428,7 +7267,7 @@ function formatMoney(value) {
           ))}
         </Card>
 
-        {!joinedEventGroup && <Button title="Open Live Leaderboard" onClick={openEventLive} />}
+        {!joinedEventGroup && <Button title="Open Live Leaderboard" variant="secondary" onClick={openEventLive} />}
         <Button title="Share Event" variant="secondary" onClick={() => shareEvent(joinedEvent.event_code)} />
         {shareStatus && <Body muted small className="n-center">{shareStatus}</Body>}
         <Body muted small>
@@ -7557,7 +7396,7 @@ function formatMoney(value) {
             type="button"
             className="n-hole-arrow"
             aria-label="Next hole"
-            disabled={eventCurrentHole >= 18 || eventScoreLoading}
+            disabled={eventCurrentHole >= groupHole || eventScoreLoading}
             onClick={() => goToEventHole(eventCurrentHole + 1)}
           >
             ›
@@ -7569,7 +7408,7 @@ function formatMoney(value) {
           className={`n-hole-slide n-hole-slide--${holeSlideDirection('event', eventCurrentHole)}`}
           {...swipeHandlers(way => {
             const target = eventCurrentHole + (way === 'next' ? 1 : -1)
-            if (target < 1 || target > 18 || eventScoreLoading) return
+            if (target < 1 || target > groupHole || eventScoreLoading) return
             haptic.tap()
             goToEventHole(target)
           })}
