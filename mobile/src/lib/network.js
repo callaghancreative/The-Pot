@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import NetInfo from '@react-native-community/netinfo'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { colors, fonts, radius, space } from './theme'
+import { isNetworkError } from '../../../shared/holeSync.js'
 
 export function useOnline() {
   const [online, setOnline] = useState(true)
@@ -91,13 +92,17 @@ const styles = StyleSheet.create({
   statusError: { color: colors.gold, fontFamily: fonts.bodyBold }
 })
 
-// A save that loses signal part-way shows React Native's raw "Network request
-// failed". Say what happened instead. Saving again is always safe: hole rows
+// A save that loses signal part-way shows the phone's raw "fetch failed"
+// message. Say what happened instead. Saving again is always safe: hole rows
 // are upserted, so a repeat replaces them.
 export function describeSaveError(err) {
-  const message = err?.message || ''
-  if (/network request failed|failed to fetch|load failed|networkerror/i.test(message)) {
+  if (isNetworkError(err)) {
     return 'No signal, so this hole didn’t save. Your scores are still here. Tap save again once you have signal.'
   }
-  return message || 'Could not save the hole.'
+  return err?.message || 'Could not save the hole.'
+}
+
+export function describeLoadError(err, fallback) {
+  if (isNetworkError(err)) return 'No signal. Try again when you’re back in range.'
+  return err?.message || fallback
 }

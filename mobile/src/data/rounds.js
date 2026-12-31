@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
+import { describeLoadError } from '../lib/network'
 import { reportError } from '../lib/monitor'
 import { withFreshLogin } from '../../../shared/freshLogin.js'
 
@@ -119,7 +120,7 @@ export function useLiveRound(roundCode) {
       setError('')
     } catch (err) {
       reportError(err)
-      setError(err.message || 'Could not load the round.')
+      setError(describeLoadError(err, 'Could not load the round.'))
     } finally {
       setLoading(false)
       setRefreshing(false)

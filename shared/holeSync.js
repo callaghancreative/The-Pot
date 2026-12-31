@@ -241,5 +241,5 @@ export function applyHoleOps(round, results, ops) {
 // Network trouble (worth waiting for signal) as opposed to the server saying no.
 export function isNetworkError(err) {
   const message = `${err?.message || ''} ${err?.details || ''} ${err?.name || ''}`
-  return /network request failed|failed to fetch|load failed|networkerror|fetcherror|timed? ?out|aborted|offline|internet connection/i.test(message)
+  return /network request failed|failed to fetch|fetch failed|load failed|networkerror|fetcherror|timed? ?out|aborted|offline|internet connection/i.test(message)
 }
