@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { supabase } from '../lib/supabase'
+import { describeLoadError } from '../lib/network'
 import { ensureAnonymousUser } from './rounds'
 import { writeHoleRows } from './host'
 import { pairingOrders, replayFromHole } from '../../../shared/hole.js'
@@ -338,7 +339,7 @@ export function useLiveEvent(eventCode) {
         return fresh
       } catch (err) {
         reportError(err)
-        setError(err.message || 'Could not load the event.')
+        setError(describeLoadError(err, 'Could not load the event.'))
         return null
       } finally {
         setLoading(false)

@@ -113,5 +113,8 @@ test('ops for another round are ignored', () => {
 test('lost signal is told apart from the server refusing', () => {
   assert.ok(isNetworkError(new TypeError('Network request failed')))
   assert.ok(isNetworkError({ message: 'TypeError: Failed to fetch' }))
+  // The iPhone app's wording, which ends in whatever iOS says went wrong.
+  assert.ok(isNetworkError({ message: 'Error: fetch failed: The network connection was lost.' }))
+  assert.ok(isNetworkError({ message: 'Error: fetch failed: A server with the specified hostname could not be found.' }))
   assert.ok(!isNetworkError({ message: 'new row violates row-level security policy' }))
 })
